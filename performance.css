@@ -1,0 +1,22 @@
+#pc .pc-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+#pc .pc-metrics .card{padding:12px;overflow-wrap:anywhere}
+#pc .pc-metrics .metric{font-size:clamp(20px,5vw,31px)}
+#pc .pc-actions,#pc .pc-fields{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#pc .pc-fields>*{flex:1 1 120px;min-width:0}
+#pc .pc-gate{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#pc .pc-gate button{padding:10px 4px;min-height:54px}
+#pc .pc-setting{max-width:230px;margin-bottom:12px}
+#pc .pc-strip{display:flex;gap:4px;flex-wrap:wrap}
+#pc .pc-strip span{padding:2px 6px;border-radius:6px;border:1px solid var(--line);min-width:24px;text-align:center}
+#pc .pc-left,#pc .pc-right{color:#f5c28f}
+#pc .pc-through{color:var(--lime)}
+#pc .pc-history{margin:6px 0}
+#pc .pc-paused{margin-bottom:14px}
+#pc-error{color:#f5c28f}
+#pc-error:empty{display:none}
+
+#pc .pc-stats-grid .pc-stat{min-width:0}
+#pc .pc-stats-history{padding-left:1.2rem}
+#pc .pc-stats-history li{margin:.55rem 0}
+#pc .pc-stats-history button{margin:.25rem 0}
+#pc .pc-paused h2{margin-bottom:8px}

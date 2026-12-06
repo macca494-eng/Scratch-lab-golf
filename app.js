@@ -1,140 +1,822 @@
+'use strict';
+const KEY='scratchlab-putting-v1';
+let db;try{db=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}db=db&&Array.isArray(db.sessions)&&Array.isArray(db.rounds)?db:{sessions:[],rounds:[],active:null};
+let page='home',detail=null,filters={from:'',to:'',drill:'all',surface:'all'},compare={from:'',to:''};
+const drills=[
+{id:'gate',name:'Start-line calibration',skill:'Start line',mins:5,n:12,dist:[6],target:'10 / 12 through the gate',text:'12 putts from 5–6 ft on a straight or nearly straight putt. Use ProTutor, WhyGolf or a railway device. A gate pass is a start-line result, not a holed putt.',kind:'gate'},
+{id:'circle',name:'Pressure circle',skill:'Short putting',mins:10,n:18,dist:[4,5,6],target:'13 / 18; build towards 14 / 18',text:'Six putts each from 4, 5 and 6 ft. Move around the hole to vary break and slope. Read → AimPoint feel → aim → one look → stroke.',kind:'make'},
+{id:'break',name:'Breaking putts',skill:'Green reading',mins:8,n:12,dist:[6],target:'8 / 12 with intended line + pace',text:'Four balls on each of three slopes: about 1%, 2%, and 2–3%. Feel the slope with your feet, check with a digital level, then record estimate, actual slope and outcome.',kind:'break'},
+{id:'birdie',name:'Birdie conversion',skill:'Mid-range conversion',mins:10,n:15,dist:[15,17,19,21,23],target:'18+ points / 30',text:'Three putts at each of 15, 17, 19, 21 and 23 ft, spread across three areas. Holed = 2 points; miss within 2 ft = 1; outside 2 ft = 0.',kind:'birdie'},
+{id:'lag',name:'Lag ladder',skill:'Pace control',mins:10,n:12,dist:[30,40,50],target:'10+ points; avoid leaves over 5 ft',text:'Four putts each from 30, 40 and 50 ft, changing the exact starting position. Holed = 2; within target = 1; outside target to 5 ft = 0; over 5 ft = −1. Start with a 3 ft target, progress to 2.5 ft.',kind:'lag'},
+{id:'finish',name:'Pressure finish',skill:'Pressure',mins:2,n:5,dist:[5],target:'Five consecutive makes',text:'Putt from different points around the hole at 5 ft. A miss resets the streak. The two-minute time is a guide: finish early whenever you need to.',kind:'streak'}];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s), pct=(a,n)=>n?`${(100*a/n).toFixed(1)}%`:'—',date=s=>new Date(s).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}),dby=id=>[...drills,challenge,quick].find(d=>d.id===id),uid=()=>crypto.randomUUID();
+function save(data=db){try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch{alert('Could not save. Export your data before closing the app.');return false}}
+function toast(s){const t=document.createElement('div');t.className='toast';t.textContent=s;document.body.append(t);setTimeout(()=>t.remove(),2800)}
+function nav(p){page=p;detail=null;render();window.scrollTo(0,0)}
+const btn=(s,fn,cls='')=>`<button class="${cls}" onclick="${fn}">${s}</button>`;
+function cardMetric(label,val,note=''){return `<div class="card"><small>${label}</small><div class="metric">${val}</div><small>${note}</small></div>`}
+function render(){const titles={home:'Today',practice:'Practice',progress:'Progress',stats:'Stats',shields:'Levels',rounds:'Rounds'};$('#app').innerHTML=`<div class="shell"><header class="top"><div class="brand"><i class="brand-mark" aria-hidden="true"></i><div>Scratch<span>Lab</span></div></div><div class="tag">PUTTING LAB</div></header><main>${db.active&&page==='session'?(current().id===challenge.id?challengeSessionView():sessionView()):detail?summaryView(detail):({home,practice,progress,stats,shields,rounds,performance}[page]||home)()}</main><nav class="nav">${Object.entries(titles).map(([k,v])=>btn(v,`nav('${k}')`,(page===k||page==='performance'&&k===Perf.navTab())?'active':'')).join('')}</nav></div><dialog id="level-reveal" class="level-reveal" aria-labelledby="level-reveal-title"><h2 id="level-reveal-title">Practice milestone</h2><div id="level-milestones"></div><form method="dialog"><button class="primary" autofocus>View session review</button></form></dialog>`}
+function home(){return performanceUnfinished()+todayOverview()}
+function personalPractice(sessions){
+  if(!sessions.some(session=>session.attempts.some(attempt=>!['gate','quick'].includes(attempt.drill)))){
+    return {drill:challenge.id,detail:'Set a baseline across 5, 10, 15 and 20 ft. The scorecard takes 20 putts.'};
+  }
+  const ordered=sessions.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.ended??0)-(a.ended??0));
+  const recent=ordered.slice(0,4);
+  const focus=practiceFocus(recent,practiceStats(recent,'all'));
+  if(focus.drill&&focus.drill!=='quick')return focus;
+  const last=ordered.flatMap(session=>session.attempts).find(attempt=>!['gate','quick'].includes(attempt.drill));
+  return {drill:last?.drill??'circle',detail:'Repeat a standard test under similar conditions to see how your results are changing.'};
+}
 
-const DEFAULT_BAG=[
- {club:"Driver",carry:265,speed:112},{club:"3 Wood",carry:240,speed:105},{club:"2 Iron",carry:225,speed:100},
- {club:"4 Iron",carry:205,speed:96},{club:"5 Iron",carry:195,speed:94},{club:"6 Iron",carry:185,speed:92},
- {club:"7 Iron",carry:178,speed:91},{club:"8 Iron",carry:165,speed:88},{club:"9 Iron",carry:145,speed:84},
- {club:"PW",carry:127,speed:80},{club:"GW",carry:110,speed:76}
+function nextPracticeCard(sessions,primary=true,feature=primary){
+  const focus=personalPractice(sessions);
+  return `<section class="card ${feature?'hero tour-hero':'stats-focus tour-next'}">
+    <div class="eyebrow">Next practice</div>
+    <div class="tour-hero-content">
+      <h2>${dby(focus.drill).name}</h2>
+      <p>${focus.detail}</p>
+      ${btn(primary?'Start drill':'Set up '+dby(focus.drill).name,`prepare('${focus.drill}')`,primary?'primary tour-action':'')}
+    </div>
+  </section>`;
+}
+
+function todayOverview(){
+  const last=db.sessions.at(-1);
+  const rounds=db.rounds.filter(round=>round.attempts>0).slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+  const attempts=rounds.reduce((sum,round)=>sum+round.attempts,0);
+  const makes=rounds.reduce((sum,round)=>sum+round.made,0);
+  return `<h1 class="tour-page-title">Today</h1>
+    ${db.active?`<div class="card row between space tour-resume"><div><h2>Resume practice</h2><p class="muted">${esc(db.active.name)} · ${db.active.attempts.length} recorded</p></div>
+      ${btn('Resume',"nav('session')",'primary')}</div>`:''}
+    ${nextPracticeCard(db.sessions,!db.active,true)}
+    <div class="tour-shortcuts">
+      ${btn('Quick Practice',"prepare('quick')",'tour-shortcut')}
+      ${btn('Browse drills and plans',"nav('practice')",'tour-shortcut')}
+    </div>
+    <div class="grid two section">
+      <section class="card"><h2>Latest session</h2>
+        ${last?`<p>${esc(last.name)} · ${last.attempts.length} recorded</p>${btn('Review result',`showSummary('${last.id}')`,'small')}`:'<p class="muted">Your first saved result will appear here.</p>'}
+      </section>
+      <section class="card"><h2>On-course · 4–6 ft</h2>
+        ${attempts?`<p><strong>${makes} / ${attempts} holed · ${pct(makes,attempts)}</strong></p><p class="muted">Latest ${rounds.length} logged rounds with 4–6 ft data.</p>`:'<p class="muted">Log 4–6 ft makes and attempts during rounds to see whether practice is carrying over.</p>'}
+        ${btn('Open rounds',"nav('rounds')",'small')}
+      </section>
+    </div>${dataTools()}`;
+}
+
+let practiceMode='drills';
+function drillCard(drill){
+  return `<article class="card tour-drill">
+    <div class="row between"><span class="eyebrow">${drill.skill}</span><small>${drill.mins} min</small></div>
+    <h3>${drill.name}</h3>
+    <p class="muted">${drill.id==='finish'?'Streak challenge':drill.n+' putts'} · ${drill.target}</p>
+    ${btn('Set up drill',`prepare('${drill.id}')`,'tour-card-action')}
+  </article>`;
+}
+function practice(){
+  return `<h1 class="tour-page-title">Practice</h1>
+    <div class="tour-switch" role="group" aria-label="Practice options">
+      ${['drills','plans'].map(mode=>`<button type="button" aria-pressed="${practiceMode===mode}"
+        onclick="practiceMode='${mode}';render()">${mode==='drills'?'Drills':'Plans'}</button>`).join('')}
+    </div>
+    ${practiceMode==='drills'?`<div class="tour-library">
+      <article class="card tour-drill tour-featured">
+        <div class="row between"><span class="eyebrow">Putting test</span><small>20 putts</small></div>
+        <h3>${challenge.name}</h3><p>Five hole locations · ${challenge.target}</p>
+        ${btn('Set up test',"prepare('challenge')",'tour-card-action primary')}
+      </article>
+      <article class="card tour-drill">
+        <div class="eyebrow">Open practice</div><h3>Quick Practice</h3>
+        <p class="muted">Choose a distance and putt count.</p>
+        ${btn('Start Quick Practice',"prepare('quick')",'tour-card-action')}
+      </article>
+      ${drills.map(drillCard).join('')}
+    </div>${performanceExercises()}`:`<div class="tour-library">
+      <article class="card tour-drill tour-featured"><div class="eyebrow">45 min · 6 drills</div><h3>Full putting plan</h3>
+        <p>Start line, short putts, green reading, mid-range conversion, pace and pressure.</p>
+        ${btn('Full plan · 45 min',"prepare('full')",'tour-card-action primary')}</article>
+      <article class="card tour-drill"><div class="eyebrow">20 min · 3 drills</div><h3>Essentials</h3>
+        <p class="muted">Pressure circle, Lag ladder and Birdie conversion. Finish any drill early to stay on time.</p>
+        ${btn('Essentials · 20 min',"prepare('short')",'tour-card-action')}</article>
+    </div>`}`;
+}
+let pending=[];
+function prepare(id){pending=id==='full'?drills.map(d=>d.id):id==='short'?['circle','lag','birdie']:[id];setupTags=[];page='setup';detail=null;$('#app main').innerHTML=`<div class="eyebrow">Session setup</div><h1>${id==='full'?'The full putting session':id==='short'?'20-minute essentials':dby(id).name}</h1><div class="grid two"><div class="card"><h2>Practice details</h2>${setupFields(id)}</div><div class="list">${pending.map((x,i)=>{const d=dby(x);return `<div class="card drill"><div class="num">${i+1}</div><div><h3>${d.name}</h3><p class="muted">${x===quick.id?'Choose your distance and putt count':x===challenge.id?'20 putts':(id==='short'?({circle:8,lag:8,birdie:4}[x]):d.mins)+' min'} · ${d.target}</p></div></div>`}).join('')}</div></div>`}
+let setupTags=[];
+function knownTags(){
+  const tags=[...(db.tags??[]),...db.sessions.flatMap(session=>session.settings.tags??[]),...(db.active?.settings.tags??[])];
+  const unique=new Map(tags.map(tag=>[tag.toLowerCase(),tag]));
+  return [...unique.values()].sort((a,b)=>a.localeCompare(b));
+}
+
+function setupFields(id){
+  if(id===quick.id)return `<div class="grid space">
+    <label>Distance (ft)<input id="quick-distance" type="number" min="0.5" max="100" step="0.5" value="8" required></label>
+    <label>Number of putts<input id="quick-count" type="number" min="1" max="100" step="1" value="15" required></label>
+    <label>Surface<select id="surface"><option value="indoor">Indoor / putting mat</option><option value="outdoor">Outdoor green</option></select></label>
+    <input id="sessionDate" type="hidden" value="${localDate()}">
+    </div>${btn('Start putting',"begin('quick')",'primary full')}${btn('Back to drills',"nav('practice')",'ghost full')}`;
+  if(id===challenge.id)return `<div class="grid space">
+    <label>Date<input id="sessionDate" type="date" value="${localDate()}" required></label>
+    <label>Venue <input id="challenge-venue" maxlength="80" placeholder="Optional"></label>
+    <label>Notes <textarea id="challenge-notes" maxlength="500" rows="2" placeholder="Optional"></textarea></label>
+    <label>Surface<select id="surface"><option value="outdoor">Outdoor green</option><option value="indoor">Indoor / putting mat</option></select></label>
+    </div>${btn('Start scorecard',"begin('challenge')",'primary full')}${btn('Back to drills',"nav('practice')",'ghost full')}`;
+
+  const gate=pending.includes('gate');
+  const lag=pending.includes('lag');
+  return `<div class="grid space">
+    <label>Practice date<input id="sessionDate" type="date" value="${localDate()}" required></label>
+    <label>Surface<select id="surface"><option value="outdoor">Outdoor green</option><option value="indoor">Indoor / putting mat</option></select></label>
+    ${gate?`<fieldset class="setup-field"><legend>Start-line calibration</legend>
+      <label>Start-line device<select id="device"><option>ProTutor</option><option>WhyGolf</option><option>Railway</option><option>Other</option></select></label>
+      <label>Gate setting / width<input id="gateSetting" placeholder="e.g. Setting 3 · 46 mm"></label>
+      <label>Gate test distance (ft)<input id="gateDistance" type="number" min="5" max="6" step="0.5" value="6" required></label>
+    </fieldset>`:''}
+    ${lag?`<label>Lag ladder target radius<select id="radius"><option value="3">3 ft · standard</option><option value="2.5">2.5 ft · tighter target</option></select>
+      <small>A miss within this distance earns one point. Use 3 ft for comparable practice levels.</small>
+    </label>`:''}
+    <fieldset class="setup-field"><legend>Equipment and conditions tags</legend>
+      <div id="setup-tags">${tagChoices()}</div>
+      <label>New tag<input id="new-tag" maxlength="60" placeholder="e.g. Ping Oslo or Garden green" onkeydown="if(event.key==='Enter'){event.preventDefault();addSetupTag()}"></label>
+      <button type="button" class="small" onclick="addSetupTag()">Add tag</button>
+    </fieldset>
+  </div>
+  ${btn('Begin session',`begin('${id}')`,'primary full')}
+  ${btn('Back to drills',"nav('practice')",'ghost full')}`;
+}
+
+function tagChoices(){
+  return [...new Set([...knownTags(),...setupTags])].map(tag=>
+    `<label class="check"><input type="checkbox" ${setupTags.includes(tag)?'checked':''} onchange="toggleSetupTag(this)" value="${esc(tag)}">${esc(tag)}</label>`).join('');
+}
+
+function toggleSetupTag(input){
+  setupTags=input.checked?[...setupTags,input.value]:setupTags.filter(tag=>tag!==input.value);
+}
+
+function addSetupTag(){
+  const input=$('#new-tag');
+  const name=input.value.trim();
+  if(!name)return;
+  const tag=[...knownTags(),...setupTags].find(item=>item.toLowerCase()===name.toLowerCase())??name;
+  if(!setupTags.includes(tag))setupTags.push(tag);
+  input.value='';
+  $('#setup-tags').innerHTML=tagChoices();
+}
+
+function begin(mode){
+  const dateInput=$('#sessionDate');
+  const gateInput=$('#gateDistance');
+  if(!dateInput.reportValidity()||(gateInput&&(!gateInput.value||!gateInput.reportValidity())))return;
+  const quickDistance=$('#quick-distance'),quickCount=$('#quick-count');
+  if(mode===quick.id&&(!quickDistance.reportValidity()||!quickCount.reportValidity()))return;
+  if(db.active&&!confirm('Replace the unfinished session? Saved sessions will remain.'))return;
+  if(mode!==challenge.id&&mode!==quick.id)addSetupTag();
+  const tags=[...setupTags];
+  const settings={surface:$('#surface').value,tags};
+  if(mode===quick.id)Object.assign(settings,{quickDistance:Number(quickDistance.value),quickCount:Number(quickCount.value)});
+  if(mode===challenge.id)Object.assign(settings,{conditions:$('#challenge-venue').value.trim(),notes:$('#challenge-notes').value.trim()});
+  if(gateInput)Object.assign(settings,{device:$('#device').value,gate:$('#gateSetting').value.trim()||'Unspecified',gateDistance:Number(gateInput.value)});
+  const radius=$('#radius');
+  if(radius)settings.radius=Number(radius.value);
+  const active={id:uid(),date:dateInput.value,name:mode==='full'?'45-minute putting plan':mode==='short'?'20-minute essentials':dby(mode).name,
+    plan:[...pending],stage:0,attempts:[],completed:[],settings,started:Date.now()};
+  const saved={...db,active,tags:[...new Set([...knownTags(),...tags])]};
+  if(!save(saved))return;
+  db=saved;
+  page='session';
+  render();
+  window.scrollTo(0,0);
+}
+
+function localDate(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+function current(){
+  const drill=dby(db.active.plan[db.active.stage]);
+  return drill.id===quick.id?{...quick,dist:[db.active.settings.quickDistance],n:db.active.settings.quickCount}:drill;
+}
+function distanceFor(d,n){if(d.id==='gate')return db.active.settings.gateDistance;return d.dist[Math.min(d.dist.length-1,Math.floor(n/(d.n/d.dist.length)))]}
+function streak(a){let n=0;for(let i=a.length-1;i>=0&&a[i].made;i--)n++;return n}
+let puttEntry={};
+function entryForCurrent(){const key=db.active.id+':'+db.active.stage;if(puttEntry.key!==key)puttEntry={key,direction:null,leave:null,estimate:null,actual:null,quality:false};return puttEntry;}
+function pickEntry(key,value){entryForCurrent()[key]=value;render();}
+function bumpLeave(delta){const e=entryForCurrent();e.leave=Math.min(100,Math.max(0.5,(e.leave||0)+delta));render();}
+function slopeButtons(key,label){const e=entryForCurrent();return '<fieldset class="tap-field"><legend>'+label+'</legend><div class="slope-buttons">'+Array.from({length:11},(_,i)=>{const n=i/2;return '<button type="button" aria-pressed="'+(e[key]===n)+'" onclick="pickEntry(&quot;'+key+'&quot;,'+n+')">'+n.toFixed(1)+'%</button>'}).join('')+'</div></fieldset>';}
+function outcomeButtons(d){const e=entryForCurrent(),pace=['birdie','lag'].includes(d.kind),positions=attemptOutcomes;return '<fieldset class="tap-field"><legend>'+(pace?'1 · Where did it finish?':'Where did it finish?')+'</legend><div class="outcome-grid">'+positions.map(([label,arrow])=>{const action=label==='Holed'?"record('made')":pace?"pickEntry('direction','"+label+"')":"record('"+label.toLowerCase()+"')";return '<button type="button" class="'+(label==='Holed'?'hole-button':'')+'" aria-pressed="'+(e.direction===label)+'" onclick="'+action+'"><span aria-hidden="true">'+arrow+'</span>'+label+'</button>'}).join('')+'</div></fieldset>'+(pace?'<fieldset class="tap-field"><legend>2 · How far from the hole? <span class="accent">'+(e.leave===null?'Tap a distance':e.leave+' ft')+'</span></legend><div class="distance-buttons">'+[0.5,1,1.5,2,2.5,3,4,5,6,8,10].map(n=>'<button type="button" aria-pressed="'+(e.leave===n)+'" onclick="pickEntry(&quot;leave&quot;,'+n+')">'+n+' ft</button>').join('')+'</div><div class="row fine-adjust"><button type="button" onclick="bumpLeave(-0.5)" aria-label="Reduce leave distance by half a foot">− 0.5 ft</button><span aria-live="polite">'+(e.leave===null?'Adjust if needed':e.leave+' ft')+'</span><button type="button" onclick="bumpLeave(0.5)" aria-label="Increase leave distance by half a foot">+ 0.5 ft</button></div></fieldset><button type="button" class="primary full save-putt" onclick="record(&quot;miss&quot;)" '+(!e.direction||e.leave===null?'disabled':'')+'>'+(e.direction&&e.leave!==null?'Save · '+e.leave+' ft '+e.direction.toLowerCase():'Choose direction and distance')+'</button>':'');}
+function sessionView(){const s=db.active,d=current(),a=s.attempts.filter(x=>x.drill===d.id),dist=distanceFor(d,a.length),e=entryForCurrent(),end=a.length>=d.n&&d.kind!=='streak'||d.kind==='streak'&&streak(a)>=5;return '<div class="row between space"><div class="eyebrow">DRILL '+(s.stage+1)+' / '+s.plan.length+' · '+(s.settings.surface==='indoor'?'INDOOR MAT':'OUTDOOR GREEN')+'</div>'+btn('Pause & save',"nav('home')",'small ghost')+'</div><h1>'+d.name+'</h1><div class="progress"><span style="width:'+Math.min(100,100*a.length/d.n)+'%"></span></div><div class="grid two section"><div class="card hero"><div class="row between"><div><small>Next putt</small><div class="metric accent">'+dist+' ft</div></div><div><small>'+(d.kind==='streak'?'Current streak':'Attempts')+'</small><div class="metric">'+(d.kind==='streak'?streak(a):a.length)+'<small> / '+d.n+'</small></div></div></div><details class="drill-help"><summary>Drill instructions & target</summary><p>'+d.text+'</p><span class="pill">TARGET · '+d.target+'</span></details>'+(d.kind==='break'?slopeButtons('estimate','Estimated slope · feel it first')+slopeButtons('actual','Measured slope · check your level')+'<label class="check space quality-check"><input id="quality" type="checkbox" '+(e.quality?'checked':'')+' onchange="entryForCurrent().quality=this.checked">Intended start line and pace</label><p class="source muted">Choose the nearest 0.5%. These selections are rounded measurements.</p>':'')+(end?'<div class="notice space">'+(d.kind==='streak'?'Five in a row — target reached. You can continue for a longer streak or complete the drill.':(s.stage===s.plan.length-1?'Test complete. Select Complete drill to save and open your session review.':'Test complete. Check Live results, then select Complete drill to start the next drill.'))+'</div>':'')+(d.kind==='break'&&!end?breakControls(e):'')+(d.kind==='gate'?'<p class="muted">'+esc(s.settings.device)+' · '+esc(s.settings.gate)+'</p><div class="record-buttons">'+btn('Pass',"record('made')",'primary')+btn('Miss left',"record('left')")+btn('Miss right',"record('right')")+'</div>':d.kind!=='streak'&&end?'':outcomeButtons(d))+'<details class="section"><summary class="muted">Optional Blast face angle</summary><label>Face angle ° (manual)<input id="face" type="number" min="-30" max="30" step="0.1" placeholder="Leave blank if not measured"></label></details><div class="row section">'+btn('Undo last putt','undo()','small ghost')+btn(end?'Complete drill':'Finish drill early','nextDrill()','small')+btn('Finish session','finishSession()','small ghost')+'</div></div><div><div class="card"><h3>Live results</h3>'+drillSummary(d,a,s)+'<div class="divider"></div><div>'+ (a.slice(-18).map((x,i)=>'<span class="result-dot">'+(a.length-Math.min(a.length,18)+i+1)+' · '+(x.made?'✓':esc(x.direction||x.result))+(x.leave!=null?' '+x.leave+' ft':'')+'</span>').join('')||'<p class="muted">Record your first putt.</p>')+'</div></div><p class="source section muted">Each saved putt is recorded immediately. Undo is always available.</p></div></div>';}
+
+function record(result){const s=db.active,d=current(),a=s.attempts.filter(x=>x.drill===d.id),e=entryForCurrent();if(d.kind!=='streak'&&a.length>=d.n)return toast('Drill complete — continue to the next drill.');let leave=null;if(['birdie','lag'].includes(d.kind)&&result!=='made'){if(!e.direction||e.leave===null)return alert('Tap a direction and a leave distance.');leave=e.leave;if(!Number.isFinite(leave)||leave<=0||leave>100)return alert('Choose a leave distance between 0.5 and 100 ft.');}let estimate=null,actual=null;if(d.kind==='break'){estimate=e.estimate;actual=e.actual;if([estimate,actual].some(x=>x===null||!Number.isFinite(x)||x<0||x>5||x*2!==Math.round(x*2)))return alert('Select both slope estimates using the percentage buttons.');}const face=$('#face')?.value;if(face!==''&&face!=null&&(!Number.isFinite(Number(face))||Math.abs(Number(face))>30))return alert('Check the face angle.');s.attempts.push({drill:d.id,distance:distanceFor(d,a.length),result,made:result==='made',leave:result==='made'?0:leave,direction:result==='made'?'Holed':e.direction||result,estimate,actual,slopePrecision:d.kind==='break'?0.5:null,quality:d.kind==='break'?e.quality:null,breakDirection:d.kind==='break'?e.breakDirection??null:null,missReason:d.kind==='break'&&result!=='made'?e.missReason??null:null,face:face!==''&&face!=null?Number(face):null,time:Date.now()});const keepSlope=d.kind==='break'&&(a.length+1)%4!==0;puttEntry={key:e.key,direction:null,leave:null,estimate:keepSlope?estimate:null,actual:keepSlope?actual:null,breakDirection:keepSlope?e.breakDirection:null,missReason:null,quality:false};save();render();}
+
+function undo(){const s=db.active;if(s.attempts.at(-1)?.drill===current().id){s.attempts.pop();save();render()}}
+function nextDrill(){const s=db.active,d=current();s.completed.push(d.id);if(s.stage<s.plan.length-1){s.stage++;save();render();window.scrollTo(0,0)}else finishSession()}
+const quick={id:'quick',name:'Quick Practice',kind:'make',
+  target:'Log makes and miss direction at your chosen distance.',
+  text:'Putt from your chosen distance and tap the result. Finish whenever you have done enough.'};
+const challenge={id:'challenge',name:'100 ft Challenge',skill:'Putting test',n:20,dist:[5,10,15,20],
+  target:'Aim to hole 100 ft across five hole locations.'};
+const challengeHoles=[1,2,3,4,5];
+const challengeTotal=challengeHoles.length*challenge.dist.reduce((sum,distance)=>sum+distance,0);
+
+function challengeScore(attempts){
+  return attempts.reduce((score,attempt)=>score+(attempt.made?attempt.distance:0),0);
+}
+
+function challengeCard(session,editing=false){
+  const attempts=session.attempts.filter(attempt=>attempt.drill===challenge.id);
+  const score=challengeScore(attempts);
+  const made=attempts.filter(attempt=>attempt.made).length;
+  const savedIndex=db.sessions.findIndex(item=>item.id===session.id);
+  const history=savedIndex<0?db.sessions:db.sessions.slice(0,savedIndex);
+  const prior=history.filter(item=>item.plan?.includes(challenge.id)&&item.attempts.length===challenge.n);
+  const best=prior.length?Math.max(...prior.map(item=>challengeScore(item.attempts))):null;
+  const cell=(hole,distance)=>{
+    const attempt=attempts.find(item=>item.hole===hole&&item.distance===distance);
+    const result=attempt?.made?'Holed':attempt?'Missed':'Unrecorded';
+    const symbol=attempt?.made?'✓':attempt?'×':'·';
+    return `<td>${editing?`<button class="score-cell" data-result="${result}" id="challenge-${hole}-${distance}"
+      aria-label="Hole ${hole}, ${distance} ft: ${result}" onclick="cycleChallenge(${hole},${distance})">${symbol}</button>`
+      :`<span class="score-cell" data-result="${result}" role="img" aria-label="${result}">${symbol}</span>`}</td>`;
+  };
+  return `<section class="card challenge-card">
+    ${session.settings.conditions?`<p class="muted">${esc(session.settings.conditions)}</p>`:''}
+    <div class="challenge-metrics tour-scoreboard">
+      ${cardMetric('Footage holed',score+' ft','100 ft target · '+challengeTotal+' ft available')}
+      ${cardMetric('Putts holed',made+' / '+challenge.n,attempts.length?'Make rate '+pct(made,attempts.length):'')}
+      ${cardMetric(editing?'Personal best':'Previous best',best===null?'—':best+' ft',!editing&&best!==null&&score>best&&attempts.length===challenge.n?'New personal best':'')}
+    </div>
+    ${editing?'<p class="muted tour-score-help">Tap to cycle: ✓ Holed · × Missed · Blank</p>':''}
+    <div class="table-wrap"><table class="challenge-table">
+      <thead><tr><th scope="col">Hole</th>${challenge.dist.map(distance=>`<th scope="col">${distance} ft</th>`).join('')}<th scope="col">Total</th></tr></thead>
+      <tbody>${challengeHoles.map(hole=>`<tr><th scope="row">${hole}</th>${challenge.dist.map(distance=>cell(hole,distance)).join('')}<td>${challengeScore(attempts.filter(attempt=>attempt.hole===hole))} ft</td></tr>`).join('')}</tbody>
+      <tfoot><tr><th scope="row">Holed</th>${challenge.dist.map(distance=>`<td>${attempts.filter(attempt=>attempt.made&&attempt.distance===distance).length} / 5</td>`).join('')}<td>${score} ft</td></tr></tfoot>
+    </table></div>
+    ${session.settings.notes?`<p class="muted section">${esc(session.settings.notes)}</p>`: ''}
+    ${editing?`<div class="tour-score-actions"><strong>${attempts.length} / ${challenge.n} recorded</strong>
+      <button class="primary" onclick="finishSession()" ${attempts.length===challenge.n?'':'disabled'}>Save challenge</button></div>`:''}
+  </section>`;
+}
+
+function challengeSessionView(){
+  return `<div class="row between tour-score-title"><h1 class="tour-page-title">${challenge.name}</h1>${btn('Pause & save',"nav('home')",'small ghost')}</div>
+    <p class="muted">Use five hole locations. Take one putt at each distance per hole and change your angle each time.</p>
+    ${challengeCard(db.active,true)}`;
+}
+
+function cycleChallenge(hole,distance){
+  const active=db.active;
+  if(!active?.plan.includes(challenge.id)||!challengeHoles.includes(hole)||!challenge.dist.includes(distance))return;
+  const match=attempt=>attempt.hole===hole&&attempt.distance===distance;
+  const previous=active.attempts.find(match);
+  const attempts=active.attempts.filter(attempt=>!match(attempt));
+  if(!previous||previous.made){
+    const made=!previous;
+    attempts.push({drill:challenge.id,hole,distance,made,result:made?'made':'miss',direction:made?'Holed':null,leave:made?0:null,time:Date.now()});
+  }
+  attempts.sort((a,b)=>a.hole-b.hole||a.distance-b.distance);
+  const saved={...db,active:{...active,attempts}};
+  if(!save(saved))return;
+  db=saved;
+  render();
+  $('#challenge-'+hole+'-'+distance).focus?.({preventScroll:true});
+}
+
+function finishSession(){
+  if(!db.active.attempts.length)return toast('Record at least one attempt before saving a session.');
+  if(db.active.plan.includes(challenge.id)&&db.active.attempts.length!==challenge.n)return;
+  const session={...db.active,ended:Date.now()};
+  const milestones=newPracticeLevels(session,db.sessions);
+  const saved={...db,sessions:[...db.sessions,session],active:null};
+  if(!save(saved))return;
+  db=saved;
+  page='progress';
+  detail=session;
+  render();
+  window.scrollTo(0,0);
+  if(milestones.length)showLevelReveal(milestones);
+}
+
+function newPracticeLevels(session,history){
+  return [...new Set(session.attempts.map(attempt=>attempt.drill).filter(id=>id!==challenge.id&&id!==quick.id))].flatMap(id=>{
+    const result=levelInfo(id,[...history,session]);
+    if(!result.earned||!result.ss.includes(session))return [];
+    const previous=levelInfo(id,history,session.settings);
+    return result.earned>previous.earned?[{name:dby(id).name,level:result.earned}]:[];
+  });
+}
+
+function showLevelReveal(milestones){
+  const dialog=$('#level-reveal');
+  if(!dialog?.showModal)return;
+  $('#level-milestones').innerHTML=milestones.map(({name,level})=>`
+    <div class="level-milestone">
+      <p class="eyebrow">${name}</p>
+      <p class="revealed-level">Level ${level}</p>
+      <p class="baseline-note">Earned · Three qualifying tests in a four-test window</p>
+    </div>`).join('');
+  dialog.showModal();
+}
+
+function circleTargets(attempts){
+  const total=dby('circle').n;
+  if(attempts.length<total)return '<p class="muted">Complete all 18 putts for a comparable test.</p>';
+  const made=attempts.filter(attempt=>attempt.made).length;
+  const target=made<13?13:made<14?14:null;
+  return `<div class="circle-targets">
+    <div class="target-ring" style="--result:${made/total*100}%" aria-hidden="true">
+      <span class="target-tick" style="--angle:${13/total}turn"></span>
+      <span class="stretch-tick" style="--angle:${14/total}turn"></span>
+      <strong>${made} / ${total}</strong>
+    </div>
+    <div class="target-labels">
+      <div><span class="target-key"></span> Target <strong>13 / 18</strong></div>
+      <div><span class="stretch-key"></span> Stretch <strong>14 / 18</strong></div>
+      <p class="baseline-note">${target===null?'Stretch target reached.':`${target-made} more ${target-made===1?'make':'makes'} to hit your ${target===13?'target':'stretch target'}.`}</p>
+      <p class="baseline-note">13 / 18 qualifies towards Level 8. 14 / 18 qualifies towards Level 9.</p>
+    </div>
+  </div>`;
+}
+
+function reviewDrill(id,session){
+  if(id===challenge.id)return challengeCard(session);
+  const drill=dby(id);
+  const attempts=session.attempts.filter(attempt=>attempt.drill===id);
+  if(id===quick.id)return `<section class="card"><h3>Quick Practice · ${session.settings.quickDistance} ft</h3>
+    <p class="metric">${attempts.filter(attempt=>attempt.made).length} / ${attempts.length} holed · ${pct(attempts.filter(attempt=>attempt.made).length,attempts.length)}</p>
+    <small>Included in Putting analysis.</small></section>`;
+  return `<div class="card"><h3>${drill.name}</h3>${drillSummary(drill,attempts,session,id==='circle')}${id==='circle'?circleTargets(attempts)+circleLevelTrack():''}</div>`;
+}
+
+function retestComparison(session,id,history){
+  if(id===quick.id)return null;
+  const currentAttempts=session.attempts.filter(attempt=>attempt.drill===id);
+  if(!isCompleteTest(id,currentAttempts))return null;
+  const key=attempts=>attempts.map(attempt=>attempt.distance).sort((a,b)=>a-b).join(',');
+  const settings=['surface'];
+  if(id==='gate')settings.push('device','gate','gateDistance');
+  if(id==='lag')settings.push('radius');
+  if(id===challenge.id)settings.push('conditions');
+  const sorted=[...history].sort((a,b)=>a.date.localeCompare(b.date)||(a.ended??0)-(b.ended??0));
+  const position=sorted.findIndex(item=>item.id===session.id);
+  const earlier=(position<0?sorted:sorted.slice(0,position)).filter(item=>settings.every(field=>
+    (item.settings[field]??'')===(session.settings[field]??''))
+    &&(item.settings.tags??[]).map(tag=>tag.toLowerCase()).sort().join('\u0000')===
+      (session.settings.tags??[]).map(tag=>tag.toLowerCase()).sort().join('\u0000'))
+    .map(item=>item.attempts.filter(attempt=>attempt.drill===id))
+    .filter(attempts=>isCompleteTest(id,attempts)&&(id==='finish'||key(attempts)===key(currentAttempts)))
+    .slice(-3);
+  if(!earlier.length)return {tests:0};
+  if(id===challenge.id||id==='finish'){
+    const score=id===challenge.id?challengeScore:bestStreak;
+    return {tests:earlier.length,current:score(currentAttempts),previous:earlier.reduce((sum,attempts)=>sum+score(attempts),0)/earlier.length,
+      unit:id===challenge.id?' ft':' in a row',changeUnit:id===challenge.id?' ft':' putts',label:id===challenge.id?'Footage holed':'Best streak'};
+  }
+  function measure(attempts){
+    if(id!=='lag')return metric(attempts,id);
+    const measured=attempts.filter(attempt=>attempt.made||Number.isFinite(attempt.leave)&&attempt.leave>0);
+    const inRadius=measured.filter(attempt=>attempt.made||attempt.leave<=session.settings.radius).length;
+    return measured.length?100*inRadius/measured.length:null;
+  }
+  const previous=measure(earlier.flat());
+  const current=measure(currentAttempts);
+  if(previous===null||current===null)return {tests:0};
+  return {tests:earlier.length,current,previous,unit:'%',changeUnit:' pp',label:metricLabel(id)};
+}
+
+function reviewRetest(session){
+  const results=[...new Set(session.attempts.map(attempt=>attempt.drill))]
+    .map(id=>({id,result:retestComparison(session,id,db.sessions)})).filter(({result})=>result);
+  if(!results.length)return '';
+  return `<section class="card section"><h2>Compared with earlier tests</h2>
+    ${results.map(({id,result})=>{
+      const {tests,current,previous,unit,changeUnit,label}=result;
+      const change=current-previous;
+      return `<div class="retest-row"><h3>${dby(id).name}</h3>${tests?`
+        <p>${label} · <strong>${current.toFixed(1)}${unit}</strong> vs ${previous.toFixed(1)}${unit} earlier
+        <span class="${change>0?'accent':change<0?'gold':'muted'}">(${change>0?'+':''}${change.toFixed(1)}${changeUnit})</span></p>
+        <small>Compared with ${tests} earlier comparable ${tests===1?'test':'tests'}.</small>
+      `:'<p class="muted">Baseline recorded. Repeat with the same setup to see a comparison.</p>'}</div>`;
+    }).join('')}
+  </section>`;
+}
+
+function circleLevelTrack(){
+  const {level,earned,tiers,qualifying,nextLevel}=levelInfo('circle');
+  const status=level?`Level ${level} · ${earned?'Earned':'Provisional'}`:'Complete an outdoor test to set a level';
+  return `<div class="circle-level-track">
+    <div class="row between"><strong>Pressure circle levels</strong><small>${status}</small></div>
+    <ol aria-label="Pressure circle level thresholds">
+      ${tiers.map((threshold,index)=>{
+        const rank=index+1;
+        return `<li class="${rank<=earned?'reached':''}" ${rank===level?'aria-current="step"':''}
+          aria-label="Level ${rank}, ${threshold}% threshold" title="Level ${rank} · ${threshold}% threshold">${rank}</li>`;
+      }).join('')}
+    </ol>
+    ${level&&earned<10?`<p class="baseline-note">${qualifying} of 3 qualifying tests for Level ${nextLevel} · Latest 4 comparable tests</p>`:''}
+  </div>`;
+}
+function points(d,a,r=3){return a.reduce((sum,x)=>sum+(d.kind==='birdie'?(x.made?2:x.leave<=2?1:0):d.kind==='lag'?(x.made?2:x.leave>5?-1:x.leave<=r?1:0):0),0)}
+function drillSummary(d,a,s,hideTarget=false){const made=a.filter(x=>x.made).length,good=d.kind==='break'?a.filter(x=>x.made&&x.quality).length:made;let stat=d.kind==='gate'?`${made} / ${a.length} passed · ${pct(made,a.length)}`:['birdie','lag'].includes(d.kind)?`${points(d,a,s.settings.radius)} points · ${made} holed`:`${made} / ${a.length} holed · ${pct(made,a.length)}`;return `<div class="metric" style="font-size:23px">${stat}</div>${d.kind==='break'?`<p class="muted">${good} holed with intended line + pace</p>`:''}${d.kind==='lag'?`<p class="muted">${a.filter(x=>x.leave<=s.settings.radius).length} / ${a.length} within ${s.settings.radius} ft · ${a.filter(x=>x.leave>5).length} leaves over 5 ft</p>`:''}<small>${a.length<d.n?'Partial drill · ':''}${hideTarget?'':d.target}</small>`}
+function showSummary(id){detail=db.sessions.find(x=>x.id===id);render();window.scrollTo(0,0)}
+const attemptOutcomes=[
+  ['Long left','↖'],['Long','↑'],['Long right','↗'],
+  ['Left','←'],['Holed','●'],['Right','→'],
+  ['Short left','↙'],['Short','↓'],['Short right','↘']
 ];
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-let state={
- bag:JSON.parse(localStorage.getItem("pl_bag")||"null")||DEFAULT_BAG,
- sessions:JSON.parse(localStorage.getItem("pl_sessions")||"[]"),
- route:"home", technique:null, approach:null, driver:null, lastResult:null
-};
-const view=$("#view");
-function save(){localStorage.setItem("pl_bag",JSON.stringify(state.bag));localStorage.setItem("pl_sessions",JSON.stringify(state.sessions))}
-function nav(route){state.route=route; render(); window.scrollTo(0,0)}
-function tpl(id){view.innerHTML=$("#"+id).innerHTML}
-function bindNav(){ $$("[data-go]").forEach(b=>b.addEventListener("click",()=>nav(b.dataset.go))); $$(".bottomnav button").forEach(b=>{b.classList.toggle("active",b.dataset.route===state.route);b.onclick=()=>nav(b.dataset.route)})}
-$("#settingsBtn").onclick=()=>nav("settings");
-function clubOptions(select, includeDriver=true){select.innerHTML=state.bag.filter(c=>includeDriver||c.club!=="Driver").map(c=>`<option>${c.club}</option>`).join("")}
-function fmt(n,d=1){return Number(n).toFixed(d)}
-function mean(a){return a.length?a.reduce((x,y)=>x+y,0)/a.length:0}
-function dist(x,y){return Math.sqrt(x*x+y*y)}
-function render(){
- if(state.route==="home") renderHome();
- if(state.route==="technique") renderTechnique();
- if(state.route==="techSession") renderTechSession();
- if(state.route==="skills") renderSkills();
- if(state.route==="approachSetup") renderApproachSetup();
- if(state.route==="approachSession") renderApproachSession();
- if(state.route==="driverSetup") renderDriverSetup();
- if(state.route==="driverSession") renderDriverSession();
- if(state.route==="results") renderResults();
- if(state.route==="history") renderHistory();
- if(state.route==="settings") renderSettings();
- bindNav();
+
+function editAttempt(index){
+  const attempt=detail.attempts[index];
+  const drill=dby(attempt.drill);
+  const pace=['birdie','lag'].includes(drill.kind);
+  const options=drill.id===challenge.id?['Holed','Missed']:drill.kind==='gate'?['Pass','Left','Right']:attemptOutcomes.map(([label])=>label);
+  const result=attempt.made?options.find(label=>['Pass','Holed'].includes(label)):drill.id===challenge.id?'Missed':attempt.direction||attempt.result;
+  const dialog=$('#attempt-editor');
+  dialog.innerHTML=`<h2 id="attempt-editor-title">Edit ${drill.kind==='gate'?'gate attempt':'putt'}</h2>
+    <p class="muted">${drill.name} · ${attempt.distance} ft</p>
+    <form id="attempt-edit-form">
+      <label>Outcome<select name="outcome" autofocus>
+        ${options.map(label=>`<option ${label.toLowerCase()===String(result).toLowerCase()?'selected':''}>${label}</option>`).join('')}
+      </select></label>
+      ${pace?`<label>Leave distance (ft)<input name="leave" type="number" min="0.5" max="100" step="0.5" value="${attempt.leave>0?attempt.leave:''}"></label>`:''}
+      ${drill.kind==='break'?`
+        <label>Break direction<select name="breakDirection">${optionalChoices(breakDirections,attempt.breakDirection)}</select></label>
+        <label>Miss reason<select name="missReason">${optionalChoices(missReasons,attempt.missReason)}</select></label>
+        <label class="check"><input type="checkbox" name="quality" ${attempt.quality?'checked':''}>Intended start line and pace</label>`:''}
+      <div class="row"><button type="submit" class="primary">Save changes</button><button type="button" class="ghost" onclick="this.closest('dialog').close()">Cancel</button></div>
+    </form>`;
+  const form=$('#attempt-edit-form');
+  const fields=form.elements;
+  if(pace){
+    const updateLeave=()=>{
+      const holed=fields.outcome.value==='Holed';
+      fields.leave.disabled=holed;
+      fields.leave.required=!holed;
+      fields.leave.parentElement.hidden=holed;
+    };
+    fields.outcome.addEventListener('change',updateLeave);
+    updateLeave();
+  }
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const revised=correctedAttempt(attempt,fields.outcome.value,fields.leave?.valueAsNumber,fields.quality?.checked);
+    if(drill.kind==='break'){
+      revised.breakDirection=fields.breakDirection.value||null;
+      revised.missReason=revised.made?null:fields.missReason.value||null;
+    }
+    const attempts=detail.attempts.map((item,i)=>i===index?revised:item);
+    const updated={...detail,attempts};
+    const saved={...db,sessions:db.sessions.map(session=>session.id===detail.id?updated:session)};
+    if(!save(saved))return;
+    db=saved;
+    detail=updated;
+    dialog.close();
+    render();
+    $('#attempt-review').open=true;
+    $('#edit-attempt-'+index).focus();
+    toast('Putt updated');
+  });
+  dialog.showModal();
 }
-function approachSessions(){return state.sessions.filter(s=>s.type==="approach")}
-function driverSessions(){return state.sessions.filter(s=>s.type==="driver")}
-function latestClubStats(club){
- const ss=approachSessions().filter(s=>s.club===club);
- if(!ss.length)return null; const shots=ss.slice(-3).flatMap(s=>s.shots);
- const prox=mean(shots.map(s=>dist(s.offline,s.carry-s.target)));
- const serious=shots.filter(s=>s.serious).length/shots.length*100;
- const score=Math.max(0,Math.min(100,Math.round(100-prox*2.4-serious*.45)));
- return {prox,serious,score};
+
+function optionalChoices(choices,current){
+  return '<option value="">Unrecorded</option>'+choices.map(label=>
+    `<option ${label===current?'selected':''}>${label}</option>`).join('');
 }
-function renderHome(){
- tpl("homeTpl");
- const clubs=["PW","9 Iron","8 Iron","7 Iron","6 Iron","5 Iron"];
- $("#clubTable").innerHTML=clubs.map(c=>{let s=latestClubStats(c);return `<tr><td>${c}</td><td>${s?fmt(s.prox)+" yd":"—"}</td><td>${s?Math.round(s.serious)+"%":"—"}</td><td class="score">${s?s.score:"—"}</td></tr>`}).join("");
- const stats=clubs.map(c=>({club:c,s:latestClubStats(c)})).filter(x=>x.s).sort((a,b)=>a.s.score-b.s.score);
- let p=$("#priorityList");
- if(!stats.length){
-   p.innerHTML=`<div class="priority warn"><div><b>Establish your baselines</b><small>Complete an Approach and Driver challenge. Practice Lab will then rank your priorities.</small></div><strong>→</strong></div>`;
- }else{
-   p.innerHTML=stats.slice(0,3).map((x,i)=>`<div class="priority ${i===0?"bad":x.s.score<75?"warn":"good"}"><div><b>${x.club} · Approach</b><small>Avg proximity ${fmt(x.s.prox)} yd · Serious misses ${Math.round(x.s.serious)}%</small></div><strong>${x.s.score}</strong></div>`).join("");
-   $("#recommendTitle").textContent=`${stats[0].club} Distance Challenge`; $("#recommendReason").textContent=`Current skill score ${stats[0].s.score}/100 — lowest tested approach club.`;
- }
+
+function correctedAttempt(attempt,outcome,leave,quality){
+  const drill=dby(attempt.drill);
+  const made=outcome==='Holed'||outcome==='Pass';
+  const pace=['birdie','lag'].includes(drill.kind);
+  const direction=made?'Holed':drill.id===challenge.id?null:pace?outcome:outcome.toLowerCase();
+  return {...attempt,made,direction,result:made?'made':pace||drill.id===challenge.id?'miss':direction,
+    leave:made?0:pace?leave:null,quality:drill.kind==='break'?quality:attempt.quality};
 }
-function renderTechnique(){
- tpl("techniqueTpl"); let sel=$("#techClub"); clubOptions(sel); sel.value="7 Iron";
- function sync(){let c=state.bag.find(x=>x.club===sel.value);$("#playingSpeed").value=c.speed; protocol(c.speed)}
- sel.onchange=sync; $("#playingSpeed").oninput=()=>protocol(+$("#playingSpeed").value||0); sync();
- $("#startTechnique").onclick=()=>{state.technique={club:sel.value,speed:+$("#playingSpeed").value,focus:$("#swingFocus").value,set:0,rep:0,reps:[],sets:[{name:"Air swings",pct:0},{name:"Controlled",pct:.5},{name:"Build speed",pct:.7},{name:"Athletic",pct:.85},{name:"Playing speed",pct:.975}]};nav("techSession")}
+function summaryView(s){return `<div class="eyebrow">Session review · ${date(s.date)}</div><h1>${s.plan?.includes(challenge.id)?challenge.name:"Every putt tells you something."}</h1><p class="muted">${esc(s.name)} · ${s.attempts.length} attempts · ${s.settings.surface} · ${esc(s.settings.conditions)}</p>${s.settings.tags?.length?`<p class="muted">Tags · ${s.settings.tags.map(esc).join(", ")}</p>`:""}<div class="grid ${s.plan?.includes(challenge.id)?'':'two'}">${s.plan?.includes(challenge.id)?challengeCard(s):[...new Set(s.attempts.map(x=>x.drill))].map(id=>reviewDrill(id,s)).join('')}</div>${reviewRetest(s)}<div class="section">${nextPracticeCard(db.sessions,false)}</div><div class="row section">${btn('Review progress',"nav('progress')",'primary')}${btn('Skill levels',"nav('shields')")}${btn('Back home',"nav('home')",'ghost')}</div><details id="attempt-review" class="card section"><summary>Review and correct attempts</summary><div class="table-wrap"><table><thead><tr><th>Drill</th><th>Distance</th><th>Result</th><th>Action</th></tr></thead><tbody>${s.attempts.map((a,i)=>`<tr><td>${dby(a.drill).name}</td><td>${a.distance} ft</td><td>${a.made?(a.drill==='gate'?'Pass':'Holed'):esc(a.direction||a.result)}${a.leave!=null?' · '+a.leave+' ft':''}</td><td class="attempt-actions"><button id="edit-attempt-${i}" class="small" onclick="editAttempt(${i})">Edit</button>${btn('Remove',`removeAttempt('${s.id}',${i})`,'small ghost')}</td></tr>`).join('')}</tbody></table></div></details><dialog id="attempt-editor" class="attempt-editor" aria-labelledby="attempt-editor-title"></dialog>`}
+function removeAttempt(id,i){if(!confirm('Remove this attempt from the saved session?'))return;const s=db.sessions.find(x=>x.id===id);s.attempts.splice(i,1);save();render()}
+function selected(f=filters){return db.sessions.filter(s=>(!f.from||s.date>=f.from)&&(!f.to||s.date<=f.to)&&(filters.surface==='all'||s.settings.surface===filters.surface))}
+const breakDirections=['Left to right','Right to left','Straight'];
+const missReasons=['Speed','Line','Both','Unsure'];
+const statsFilter={tag:'',drill:'all',distance:'all'};
+const puttingBands=[
+  {label:'Under 4 ft',min:0,max:4},
+  {label:'4–6 ft',min:4,max:7},
+  {label:'7–14 ft',min:7,max:15},
+  {label:'15–24 ft',min:15,max:25},
+  {label:'25–39 ft',min:25,max:40},
+  {label:'40+ ft',min:40,max:Infinity}
+];
+const inPuttingBand=(attempt,band)=>!band||(Number.isFinite(attempt.distance)&&attempt.distance>=band.min&&attempt.distance<band.max);
+
+function breakControls(entry){
+  return `<fieldset class="tap-field"><legend>Break direction</legend>
+    <div class="row break-options">${breakDirections.map(label=>
+      `<button type="button" aria-pressed="${entry.breakDirection===label}" onclick="pickEntry('breakDirection','${label}')">${label}</button>`).join('')}</div>
+  </fieldset><fieldset class="tap-field"><legend>Miss reason <small>Optional · select before recording a miss</small></legend>
+    <div class="row break-options">${missReasons.map(label=>
+      `<button type="button" aria-pressed="${entry.missReason===label}" onclick="pickEntry('missReason',entryForCurrent().missReason==='${label}'?null:'${label}')">${label}</button>`).join('')}</div>
+  </fieldset>`;
 }
-function protocol(speed){let sets=[["1","Air swings","—"],["2","50%",Math.round(speed*.5)+" mph"],["3","70%",Math.round(speed*.7)+" mph"],["4","85%",Math.round(speed*.85)+" mph"],["5","95–100%",`${Math.round(speed*.95)}–${Math.round(speed)} mph`]];$("#protocol").innerHTML=sets.map(s=>`<div class="protocolrow"><span>Set ${s[0]}</span><span>${s[1]}</span><strong>${s[2]}</strong></div>`).join("")}
-function renderTechSession(){
- tpl("techSessionTpl"); let t=state.technique, set=t.sets[t.set]; $("#setLabel").textContent=`SET ${t.set+1} OF 5 · REP ${t.rep+1} OF 8`;$("#setTitle").textContent=set.name;
- $("#targetSpeed").textContent=set.pct?Math.round(t.speed*set.pct):"FEEL";$("#targetUnit").textContent=set.pct?"mph":"no ball";
- if(!set.pct){$("#speedLabel").style.display="none"}
- $("#repDots").innerHTML=Array.from({length:8},(_,i)=>`<span class="${i<t.rep?"done":i===t.rep?"current":""}"></span>`).join("");
- $("#videoPrompt").textContent=t.rep===7?"🎥 Video-check rep: record and review this swing.":"Rep 8 is your video-check rep.";
- $("#saveRep").onclick=()=>{let sp=+$("#repSpeed").value||null,q=$("#repQuality").value;t.reps.push({set:t.set,rep:t.rep,speed:sp,quality:q,video:t.rep===7});t.rep++;if(t.rep>=8){t.rep=0;t.set++}if(t.set>=5){finishTechnique()}else render()}
+
+function practiceStats(sessions,drill='all',band){
+  const allPutts=aggregate(sessions,drill).filter(attempt=>attempt.drill!=='gate');
+  const putts=allPutts.filter(attempt=>inPuttingBand(attempt,band));
+  const misses=putts.filter(attempt=>!attempt.made);
+  const distances=puttingBands.map(range=>{
+    const attempts=allPutts.filter(attempt=>inPuttingBand(attempt,range));
+    return {label:range.label,attempts:attempts.length,made:attempts.filter(attempt=>attempt.made).length};
+  });
+  const outcomes=attemptOutcomes.map(([label])=>label).filter(label=>label!=='Holed');
+  const buckets=outcomes.map(label=>misses.filter(attempt=>String(attempt.direction||attempt.result).toLowerCase()===label.toLowerCase()).length);
+  const breaking=putts.filter(attempt=>attempt.drill==='break');
+  const reasons=[...missReasons,'Unrecorded'].map(label=>[label,breaking.filter(attempt=>
+    !attempt.made&&(missReasons.includes(attempt.missReason)?attempt.missReason:'Unrecorded')===label).length]);
+  const breaks=[...breakDirections,'Unrecorded'].map(label=>{
+    const matching=breaking.filter(attempt=>(breakDirections.includes(attempt.breakDirection)?attempt.breakDirection:'Unrecorded')===label);
+    return {label,attempts:matching.length,misses:matching.filter(attempt=>!attempt.made).length};
+  });
+  const leaves=misses.filter(attempt=>Number.isFinite(attempt.leave)&&attempt.leave>0);
+  return {allPutts,putts,misses,distances,outcomes,buckets,reasons,breaks,leaves};
 }
-function finishTechnique(){
- let t=state.technique; let speeds=t.reps.filter(r=>r.speed).map(r=>r.speed); let good=t.reps.filter(r=>r.quality==="good").length;
- state.sessions.push({type:"technique",date:new Date().toISOString(),club:t.club,focus:t.focus,reps:t.reps,avgSpeed:mean(speeds),goodPct:good/t.reps.length*100});
- save();state.lastResult={type:"technique",title:`${t.club} Technique`,metrics:[["Reps",t.reps.length],["Good execution",Math.round(good/t.reps.length*100)+"%"],["Avg recorded speed",speeds.length?fmt(mean(speeds))+" mph":"—"],["Video checks","5"]],score:Math.round(good/t.reps.length*100),coach:"Technique complete. Keep the movement quality high before increasing the speed ceiling."};nav("results")
+
+function statsBars(rows,total){
+  return `<div class="stats-bars">${rows.map(([label,count])=>`
+    <div><span>${label}</span><div class="progress" aria-hidden="true"><span style="width:${total?100*count/total:0}%"></span></div><strong>${count}</strong></div>`).join('')}</div>`;
 }
-function renderSkills(){tpl("skillsTpl")}
-function renderApproachSetup(){
- tpl("approachSetupTpl");let sel=$("#approachClub");clubOptions(sel,false);sel.value="7 Iron";
- function sync(){let c=state.bag.find(x=>x.club===sel.value);$("#stockTarget").value=c.carry;$("#todayTarget").value=c.carry}sel.onchange=sync;sync();
- $("#startApproach").onclick=()=>{state.approach={club:sel.value,stock:+$("#stockTarget").value,target:+$("#todayTarget").value,count:+$("#shotCount").value,shots:[]};nav("approachSession")}
+
+function distanceBars(distances){
+  return `<div class="distance-bars">
+    ${distances.map(({label,attempts,made},index)=>`
+      <button type="button" aria-pressed="${statsFilter.distance===String(index)}"
+        ${attempts?'':'disabled'} onclick="statsFilter.distance=statsFilter.distance==='${index}'?'all':'${index}';render();$('#distance-${index}').focus()"
+        id="distance-${index}">
+        <span class="row between"><strong>${label}</strong><span>${attempts?pct(made,attempts):'No data'}</span></span>
+        <span class="distance-track" aria-hidden="true"><span style="width:${attempts?100*made/attempts:0}%"></span></span>
+        <small>${attempts?`${made} / ${attempts} holed${attempts<10?' · Small sample':''}`:'No recorded putts'}</small>
+      </button>`).join('')}
+  </div>`;
 }
-function drawApproach(canvas,shots,target){
- let c=canvas.getContext("2d"),w=canvas.width,h=canvas.height,cx=w/2,cy=h/2;c.clearRect(0,0,w,h);c.fillStyle="#6f944c";c.fillRect(0,0,w,h);
- c.strokeStyle="rgba(255,255,255,.45)";c.lineWidth=3;[70,140,210,280].forEach(r=>{c.beginPath();c.arc(cx,cy,r,0,Math.PI*2);c.stroke()});
- c.setLineDash([10,10]);c.beginPath();c.moveTo(cx,30);c.lineTo(cx,h-30);c.moveTo(30,cy);c.lineTo(w-30,cy);c.stroke();c.setLineDash([]);
- c.fillStyle="#f7f3e8";c.font="24px -apple-system";c.fillText("LONG",cx-34,32);c.fillText("SHORT",cx-38,h-18);c.fillText("LEFT",15,cy-10);c.fillText("RIGHT",w-82,cy-10);
- c.fillStyle="#173f2a";c.fillRect(cx-4,cy-42,8,42);c.fillStyle="#f7f3e8";c.beginPath();c.arc(cx,cy,9,0,Math.PI*2);c.fill();
- shots.forEach(s=>{let x=cx+s.offline*12,y=cy-(s.carry-target)*12;c.beginPath();c.arc(x,y,11,0,Math.PI*2);c.fillStyle=s.serious?"#c77d18":"#fffdf8";c.fill();c.strokeStyle="#173f2a";c.lineWidth=2;c.stroke()})
+
+function practiceFocus(sessions,{putts,leaves,reasons}){
+  const circle=putts.filter(attempt=>attempt.drill==='circle');
+  const completeCircle=sessions.flatMap(session=>{
+    const attempts=session.attempts.filter(attempt=>attempt.drill==='circle');
+    return attempts.length===18?attempts:[];
+  });
+  const circleMade=completeCircle.filter(attempt=>attempt.made).length;
+  if(circle.length&&completeCircle.length&&circleMade/completeCircle.length<13/18){
+    return {drill:'circle',detail:`You holed ${circleMade} / ${completeCircle.length} across ${completeCircle.length/18} complete Pressure circle ${completeCircle.length===18?'test':'tests'}. Repeat the 4–6 ft drill and aim for 13 / 18.`};
+  }
+  const lagLeaves=leaves.filter(attempt=>attempt.drill==='lag');
+  const longLeaves=lagLeaves.filter(attempt=>attempt.leave>5).length;
+  if(longLeaves>=2){
+    return {drill:'lag',detail:`${longLeaves} of ${lagLeaves.length} measured lag misses finished more than 5 ft away. Repeat Lag ladder and aim to leave each miss within 3 ft.`};
+  }
+  const recorded=reasons.slice(0,3).reduce((total,[,count])=>total+count,0);
+  const [reason,count]=reasons.slice(0,3).sort((a,b)=>b[1]-a[1])[0];
+  if(recorded>=3&&count>recorded/2){
+    const focus={Speed:'matching pace on both break directions',Line:'reading the break and committing to a start line',Both:'choosing a start line and pace together'}[reason];
+    return {drill:'break',detail:`You logged ${reason.toLowerCase()} on ${count} of ${recorded} misses with a specific reason. Repeat Breaking putts and work on ${focus}.`};
+  }
+  const birdieLeaves=leaves.filter(attempt=>attempt.drill==='birdie');
+  const birdieOutside=birdieLeaves.filter(attempt=>attempt.leave>2).length;
+  if(birdieLeaves.length>=3&&birdieOutside>birdieLeaves.length/2){
+    return {drill:'birdie',detail:`${birdieOutside} of ${birdieLeaves.length} measured birdie misses finished outside 2 ft. Repeat Birdie conversion and use the 2 ft leave as your pace target.`};
+  }
+  const drillsInView=new Set(putts.map(attempt=>attempt.drill));
+  return drillsInView.size===1
+    ?{drill:putts[0].drill,detail:'Repeat this drill under similar conditions to build a clearer comparison.'}
+    :{detail:'Keep logging comparable tests and mark speed or line on breaking misses to help identify what to practise next.'};
 }
-function renderApproachSession(){
- tpl("approachSessionTpl");let a=state.approach;$("#approachShotLabel").textContent=`SHOT ${a.shots.length+1} OF ${a.count}`;$("#approachTitle").textContent=`${a.club} · ${a.target} yd`;drawApproach($("#approachPlot"),a.shots,a.target);
- $("#saveApproachShot").onclick=()=>{let carry=+$("#shotCarry").value,off=+$("#shotOffline").value;if(!carry&&carry!==0)return alert("Enter carry distance.");let auto=dist(off,carry-a.target)>18;a.shots.push({carry,offline:off,target:a.target,serious:$("#approachSerious").checked||auto});if(a.shots.length>=a.count)finishApproach();else render()}
+
+function stats(){
+  const sessions=db.sessions.filter(session=>!statsFilter.tag||(session.settings.tags??[]).some(tag=>tag.toLowerCase()===statsFilter.tag.toLowerCase()));
+  const band=puttingBands[statsFilter.distance];
+  const data=practiceStats(sessions,statsFilter.drill,band);
+  const {allPutts,putts,misses,distances,outcomes,buckets,reasons,breaks,leaves}=data;
+  const unrecorded=misses.length-buckets.reduce((total,count)=>total+count,0);
+  const countWhere=matches=>outcomes.reduce((total,label,index)=>total+(matches(label)?buckets[index]:0),0);
+  const short=countWhere(label=>label.startsWith('Short'));
+  const long=countWhere(label=>label.startsWith('Long'));
+  const left=countWhere(label=>label.toLowerCase().endsWith('left'));
+  const right=countWhere(label=>label.toLowerCase().endsWith('right'));
+  const focus=practiceFocus(sessions,data);
+  const breakingMisses=reasons.reduce((sum,[,count])=>sum+count,0);
+  const measuredInside=leaves.filter(attempt=>attempt.leave<=3).length;
+  return `<h1 class="tour-page-title">Putting analysis</h1>
+    <div class="card filter tour-filters">
+      <label>Equipment or conditions tag<select onchange="statsFilter.tag=this.value;render()">
+        <option value="">All tags</option>${knownTags().map(tag=>`<option value="${esc(tag)}" ${tag===statsFilter.tag?'selected':''}>${esc(tag)}</option>`).join('')}
+      </select></label>
+      <label>Drill<select onchange="statsFilter.drill=this.value;statsFilter.distance='all';render()"><option value="all">All putting drills</option>
+        ${[...drills,challenge,quick].filter(drill=>drill.id!=='gate').map(drill=>`<option value="${drill.id}" ${drill.id===statsFilter.drill?'selected':''}>${drill.name}</option>`).join('')}
+      </select></label>
+    </div>
+    ${!allPutts.length?'<div class="card empty">No saved putts match these filters.</div>':`
+      <section class="card tour-analysis">
+        <h2>Make rate by distance</h2>
+        <p class="muted">${allPutts.length} practice putts. Select a distance range to break down its misses.</p>
+        ${distanceBars(distances)}
+      </section>
+      <div class="section row between">
+        <h2>${band?band.label:'All distances'}</h2>
+        ${band?btn('Show all distances',"statsFilter.distance='all';render()",'small ghost'):''}
+      </div>
+      ${!putts.length?'<div class="card empty">No saved putts in this range.</div>':`
+        <div class="grid two">
+          <section class="card">
+            <h2>Where misses finished</h2>
+            ${misses.length?`<p>${short} short · ${long} long · ${left} left · ${right} right</p>
+              ${statsBars([...outcomes.map((label,index)=>[label,buckets[index]]),['Unrecorded',unrecorded]],misses.length)}
+              <small>Bars show share of ${misses.length} misses. Diagonal misses count in both relevant totals above.</small>`:'<p class="muted">No misses in this selection.</p>'}
+          </section>
+          <section class="card">
+            <h2>Why you missed</h2>
+            ${breakingMisses?`<p class="muted">Reasons you logged on Breaking putts.</p>
+              ${statsBars(reasons,breakingMisses)}`:'<p class="muted">Record speed or line on a breaking miss to see it here.</p>'}
+            ${breaks.some(group=>group.attempts)?`<h3 class="section">Miss rate by break</h3>
+              ${breaks.filter(group=>group.attempts).map(({label,misses,attempts})=>`
+                <div class="stats-rate"><div class="row between"><span>${label}</span><strong>${misses} / ${attempts} missed · ${pct(misses,attempts)}</strong></div>
+                <div class="progress" aria-hidden="true"><span style="width:${100*misses/attempts}%"></span></div></div>`).join('')}`:''}
+          </section>
+          ${leaves.length?`<section class="card"><h2>Pace on measured misses</h2>
+            <p><strong>${measuredInside} / ${leaves.length} within 3 ft · ${pct(measuredInside,leaves.length)}</strong></p>
+            ${statsBars([['Within 3 ft',measuredInside],['Over 3 to 5 ft',leaves.filter(attempt=>attempt.leave>3&&attempt.leave<=5).length],
+              ['Over 5 ft',leaves.filter(attempt=>attempt.leave>5).length]],leaves.length)}
+            <small>Includes misses with a recorded leave distance.</small></section>`:''}
+          <section class="card stats-focus tour-next"><h2>What to practise next</h2><p>${focus.detail}</p>
+            ${focus.drill?btn('Set up '+dby(focus.drill).name,`prepare('${focus.drill}')`,'primary tour-action'):''}</section>
+        </div>`}
+    `}
+    ${performanceExerciseStats()}`;
 }
-function finishApproach(){
- let a=state.approach, prox=mean(a.shots.map(s=>dist(s.offline,s.carry-a.target))), serious=a.shots.filter(s=>s.serious).length;
- let lr=Math.max(...a.shots.map(s=>s.offline))-Math.min(...a.shots.map(s=>s.offline)), fb=Math.max(...a.shots.map(s=>s.carry))-Math.min(...a.shots.map(s=>s.carry));
- let score=Math.max(0,Math.min(100,Math.round(100-prox*2.5-(serious/a.count*100)*.45)));
- state.sessions.push({type:"approach",date:new Date().toISOString(),club:a.club,target:a.target,shots:a.shots,score});save();
- state.lastResult={type:"approach",title:`${a.club} · ${a.count}-shot challenge`,shots:a.shots,target:a.target,metrics:[["Avg proximity",fmt(prox)+" yd"],["L/R dispersion",fmt(lr,0)+" yd"],["F/B dispersion",fmt(fb,0)+" yd"],["Serious misses",`${serious}/${a.count}`]],score,coach:serious?`Priority: reduce the serious miss. ${serious} of ${a.count} shots fell outside the current serious-miss threshold.`:`No serious misses. Next goal: tighten average proximity without increasing outliers.`};nav("results")
+
+function aggregate(ss,id){return ss.flatMap(s=>s.attempts.filter(a=>(id==='all'||a.drill===id)).map(a=>({...a,settings:s.settings,date:s.date}))) }
+function rate(a){return pct(a.filter(x=>x.made).length,a.length)}
+function metric(a,id){if(!a.length)return null;if(id==='lag')return 100*a.filter(x=>x.leave<=(x.settings?.radius||3)).length/a.length;if(id==='break')return 100*a.filter(x=>x.made&&x.quality).length/a.length;if(id==='birdie')return 100*points(dby(id),a)/(2*a.length);return 100*a.filter(x=>x.made).length/a.length}
+function metricLabel(id){return {gate:'Gate pass rate',circle:'Make rate',break:'Holed with intended line + pace',birdie:'Points earned / possible points',lag:'Within target radius',finish:'Make rate',challenge:'Make rate',quick:'Make rate'}[id]||'Result'}
+function metricText(a,id){const m=metric(a,id);return m==null?'—':m.toFixed(1)+'%'}
+function progress(){const ss=selected(),a=aggregate(ss,filters.drill);return `<div class="eyebrow">Your practice database</div><h1>Look for lasting progress.</h1><p class="muted">Filter by date, skill and surface. Percentages use total successes / total attempts.</p><div class="card"><div class="filter"><label>From<input type="date" value="${filters.from}" onchange="filters.from=this.value;render()"></label><label>To<input type="date" value="${filters.to}" onchange="filters.to=this.value;render()"></label><label>Drill<select onchange="filters.drill=this.value;render()"><option value="all">All drills</option>${[...drills,challenge,quick].map(d=>`<option value="${d.id}" ${filters.drill===d.id?'selected':''}>${d.name}</option>`).join('')}</select></label><label>Surface<select onchange="filters.surface=this.value;render()">${['all','outdoor','indoor'].map(x=>`<option ${filters.surface===x?'selected':''}>${x}</option>`).join('')}</select></label>${btn('Reset',"filters={from:'',to:'',drill:'all',surface:'all'};render()",'small ghost')}</div>${filters.from&&filters.to&&filters.from>filters.to?'<p class="gold">Choose an end date on or after the start date.</p>':''}<div class="row between"><h3>${ss.length} sessions · ${a.length} attempts</h3>${filters.drill==='all'?'<small>Choose a drill to see a comparable metric.</small>':`<span class="accent">${metricLabel(filters.drill)}: ${metricText(a,filters.drill)}</span>`}</div>${trend(ss,filters.drill)}<p class="source muted">Keep distance mix and device settings consistent. Gate results with different widths should not be treated as equivalent. This chart shows session results, not proof of improvement.</p></div><div class="card section"><h2>Compare with another period</h2><div class="filter"><label>Comparison from<input type="date" value="${compare.from}" onchange="compare.from=this.value;render()"></label><label>Comparison to<input type="date" value="${compare.to}" onchange="compare.to=this.value;render()"></label></div>${comparison(ss)}</div><div class="section row between"><h2>Session history</h2>${btn('Export backup','exportData()','small')}</div><div class="list">${ss.slice().reverse().map(s=>`<div class="card drill history-row" onclick="showSummary('${s.id}')"><div class="num">↗</div><div class="body"><h3>${esc(s.name)}</h3><p class="muted">${date(s.date)} · ${s.settings.surface} · ${s.attempts.length} attempts${s.plan?.includes(challenge.id)?' · '+challengeScore(s.attempts)+' ft holed':''}</p></div><span class="accent">Review →</span></div>`).join('')||'<div class="card empty">No sessions in this period. Your completed practice will appear here.</div>'}</div>`}
+function trend(ss,id){if(id==='all')return '<p class="muted">Select an individual drill for a result chart.</p>';const rows=ss.map(s=>({s,a:s.attempts.filter(x=>x.drill===id)})).filter(x=>x.a.length);return rows.map(({s,a})=>`<div class="barrow"><span>${date(s.date)}</span><div class="progress"><span style="width:${metric(a,id)}%"></span></div><span>${metricText(a,filters.drill)}</span></div>`).join('')||'<div class="empty">Complete this drill to start your trend.</div>'}
+function comparison(ss){if(!compare.from||!compare.to)return '<p class="muted">Choose a drill above and enter comparison dates to compare two periods.</p>';if(compare.from>compare.to)return '<p class="gold">Comparison dates are reversed.</p>';if(filters.drill==='all')return '<p class="muted">Choose a drill first. Mixing gate passes and holed putts would give a misleading percentage.</p>';const b=aggregate(selected(compare),filters.drill),a=aggregate(ss,filters.drill),v=x=>metric(x,filters.drill);return `<div class="grid three">${cardMetric('Selected period',metricText(a,filters.drill),a.length+' attempts')}${cardMetric('Comparison period',metricText(b,filters.drill),b.length+' attempts')}${cardMetric('Difference',v(a)!=null&&v(b)!=null?((v(a)-v(b)>=0?'+':'')+(v(a)-v(b)).toFixed(1)+' pp'):'—','percentage points')}</div><p class="muted section">Descriptive comparison only. Overlapping dates reuse the same records. Match surfaces, drill conditions and distances before interpreting a change.</p>`}
+const levelThresholds={gate:[40,50,60,70,75,80,85,90,95,100],circle:[35,40,45,50,55,60,65,70,75,80],break:[25,30,35,40,45,50,55,60,65,70],birdie:[20,25,30,35,40,45,50,55,60,65],lag:[20,30,40,50,60,65,70,75,80,85],finish:[1,2,3,4,5,6,7,8,9,10]};
+function isCompleteTest(id,attempts){
+  return id==='finish'?bestStreak(attempts)>=dby(id).n:attempts.length>=dby(id).n;
 }
-function renderDriverSetup(){tpl("driverSetupTpl");$("#startDriver").onclick=()=>{state.driver={corridor:+$("#corridor").value,count:+$("#driverShotCount").value,shots:[]};nav("driverSession")}}
-function drawDriver(canvas,shots,corridor){
- let c=canvas.getContext("2d"),w=canvas.width,h=canvas.height;c.clearRect(0,0,w,h);c.fillStyle="#315b2e";c.fillRect(0,0,w,h);
- let cx=w/2, scaleX=7, teeY=h-45, scaleY=2.45;
- c.fillStyle="#7ea455";c.beginPath();c.moveTo(cx-150,teeY);c.lineTo(cx-115,70);c.lineTo(cx+115,70);c.lineTo(cx+150,teeY);c.closePath();c.fill();
- c.fillStyle="#9aba70";c.beginPath();c.moveTo(cx-corridor*scaleX,teeY);c.lineTo(cx-corridor*scaleX,70);c.lineTo(cx+corridor*scaleX,70);c.lineTo(cx+corridor*scaleX,teeY);c.closePath();c.fill();
- c.strokeStyle="rgba(255,255,255,.65)";c.lineWidth=3;c.setLineDash([10,10]);c.beginPath();c.moveTo(cx,teeY);c.lineTo(cx,55);c.stroke();c.setLineDash([]);
- c.font="20px -apple-system";c.fillStyle="#f7f3e8";[100,150,200,250,300].forEach(y=>{let py=teeY-y*scaleY;c.fillText(y+"",12,py);c.strokeStyle="rgba(255,255,255,.15)";c.beginPath();c.moveTo(55,py);c.lineTo(w-20,py);c.stroke()});
- shots.forEach(s=>{let x=cx+s.offline*scaleX,y=teeY-s.carry*scaleY;c.beginPath();c.arc(x,y,11,0,Math.PI*2);c.fillStyle=s.penalty?"#b83a31":s.serious?"#c77d18":"#fffdf8";c.fill();c.strokeStyle="#173f2a";c.stroke()})
+function bestStreak(attempts){
+  let current=0,best=0;
+  for(const attempt of attempts){
+    current=attempt.made?current+1:0;
+    best=Math.max(best,current);
+  }
+  return best;
 }
-function renderDriverSession(){
- tpl("driverSessionTpl");let d=state.driver;$("#driverShotLabel").textContent=`SHOT ${d.shots.length+1} OF ${d.count}`;drawDriver($("#driverPlot"),d.shots,d.corridor);
- $("#saveDriverShot").onclick=()=>{let carry=+$("#driveCarry").value,off=+$("#driveOffline").value;if(!carry)return alert("Enter carry distance.");let auto=Math.abs(off)>30;d.shots.push({carry,offline:off,serious:$("#driverSerious").checked||auto,penalty:$("#driverPenalty").checked});if(d.shots.length>=d.count)finishDriver();else render()}
+function levelInfo(id,sessions=db.sessions,gateSettings){
+  const complete=sessions
+    .filter(session=>isCompleteTest(id,session.attempts.filter(attempt=>attempt.drill===id))
+      &&(id==='gate'||session.settings.surface==='outdoor')
+      &&(id!=='lag'||session.settings.radius===3))
+    .sort((a,b)=>a.date.localeCompare(b.date)||(a.ended??0)-(b.ended??0));
+  const reference=gateSettings??complete.at(-1)?.settings;
+  const comparable=id==='gate'&&reference?complete.filter(({settings})=>
+    ['device','gate','gateDistance','surface'].every(field=>settings[field]===reference[field])):complete;
+  const tiers=levelThresholds[id];
+  const scores=comparable.map(session=>{
+    const attempts=aggregate([session],id);
+    return id==='finish'?bestStreak(attempts):metric(attempts,id);
+  });
+  let provenScore=-Infinity;
+  for(let index=2;index<scores.length;index++){
+    const window=scores.slice(Math.max(0,index-3),index+1).sort((a,b)=>b-a);
+    provenScore=Math.max(provenScore,window[2]);
+  }
+  const earned=tiers.filter(threshold=>provenScore>=threshold).length;
+  const provisional=scores.length?Math.max(1,tiers.filter(threshold=>scores[0]>=threshold).length):0;
+  const level=earned||provisional;
+  const nextLevel=earned?earned+1:Math.max(1,provisional);
+  const next=tiers[nextLevel-1];
+  const ss=comparable.slice(-4);
+  const recent=scores.slice(-4);
+  const qualifying=recent.filter(score=>score>=next).length;
+  const value=id==='finish'?(recent.length?recent.reduce((total,score)=>total+score,0)/recent.length:null):metric(aggregate(ss,id),id);
+  return {ss,value,tiers,level,earned,nextLevel,next,qualifying};
 }
-function finishDriver(){
- let d=state.driver,avg=mean(d.shots.map(s=>s.carry)),serious=d.shots.filter(s=>s.serious).length,pen=d.shots.filter(s=>s.penalty).length,inCorr=d.shots.filter(s=>Math.abs(s.offline)<=d.corridor).length;
- let sorted=d.shots.map(s=>s.offline).sort((a,b)=>a-b), trim=Math.floor(sorted.length*.1), core=sorted.slice(trim,sorted.length-trim||undefined),disp=Math.max(...core)-Math.min(...core);
- let score=Math.max(0,Math.min(100,Math.round(inCorr/d.count*65 + (1-serious/d.count)*25 + (1-pen/d.count)*10)));
- state.sessions.push({type:"driver",date:new Date().toISOString(),shots:d.shots,corridor:d.corridor,score});save();
- state.lastResult={type:"driver",title:`Driver · ${d.count}-shot challenge`,shots:d.shots,corridor:d.corridor,metrics:[["Avg carry",fmt(avg,0)+" yd"],["In corridor",`${inCorr}/${d.count}`],["80% dispersion",fmt(disp,0)+" yd"],["Serious / penalty",`${serious} / ${pen}`]],score,coach:serious?`Your biggest opportunity is miss control: ${serious} serious miss${serious===1?"":"es"} in this test. Prioritise shrinking the pattern before chasing more carry.`:"Strong miss control. Keep the corridor standard and try to tighten the 80% dispersion."};nav("results")
+function shields(){return '<div class="eyebrow">Level up your putting</div><h1 class="tour-page-title">Levels</h1><p class="muted">Your first complete test gives a provisional estimate. Earn a practice level when three of your latest four comparable tests meet its threshold.</p><div class="grid three">'+drills.map(d=>levelCard(d)).join('')+'</div><div class="card section"><h2>On-course short putting · Levels 1–10</h2>'+courseLevels()+'<p class="source muted section">Levels 1–10 use thresholds of 50%, 55%, 58%, 60%, 63%, 66%, 69%, 72%, 75% and 78%. These are app milestones, not official handicap bands. A confirmed level requires 100 attempts across at least 5 newly recorded rounds in the last 90 days. The combined 4–6 ft distance mix affects comparison.</p></div><div class="notice section">Earned practice levels stay with you as form changes. Recent form tracks your latest comparable tests. Practice levels are drill achievements; on-course levels use round data. Indoor and outdoor practice are kept separate.</div>';}
+function levelCard(drill){
+  const result=levelInfo(drill.id);
+  const provisional=result.level&&!result.earned;
+  const unit={finish:'consecutive makes',birdie:'% of possible points',lag:'% within 3 ft',
+    break:'% holed with intended line + pace',gate:'% gate passes',circle:'% holed'}[drill.id];
+  const conditions=drill.id==='gate'?'Same device, setting, distance and surface.':drill.id==='lag'?'Outdoor · 3 ft target.':'Outdoor green.';
+  return `<div class="card level-card tour-level">
+    <span class="eyebrow">${drill.skill}</span>
+    <div class="level-number ${provisional?'provisional-level':''}">Level ${result.level||'—'}</div>
+    <h3>${drill.name}</h3>
+    <div class="progress"><span style="width:${result.earned*10}%"></span></div>
+    <p>${result.earned?'Earned level':provisional?'Provisional estimate':'Complete your first comparable test'}</p>
+    ${result.ss.length?`<p class="baseline-note">Recent form · ${result.value.toFixed(1)} ${unit} across ${result.ss.length} ${result.ss.length===1?'test':'tests'}</p>`:''}
+    ${result.earned===10?'<p class="accent">Top practice level earned</p>':`<div class="tour-level-target">
+      <span class="eyebrow">Next target</span>
+      <strong>Level ${result.nextLevel} · ${result.qualifying} of 3 qualifying tests</strong>
+      <span class="tour-level-steps" aria-hidden="true">${[1,2,3].map(step=>`<i class="${step<=result.qualifying?'is-earned':''}"></i>`).join('')}</span>
+      <small>Each test needs ${result.next} ${unit}.</small>
+    </div>`}
+    <small>Latest 4 comparable tests. ${conditions}</small>
+    <div class="section">${btn('Train this skill',"prepare('"+drill.id+"')",'small')}</div>
+  </div>`;
 }
-function renderResults(){
- tpl("resultsTpl");let r=state.lastResult;$("#resultTitle").textContent=r.title;$("#resultMetrics").innerHTML=r.metrics.map(m=>`<div class="metric"><small>${m[0]}</small><strong>${m[1]}</strong></div>`).join("");$("#skillScore").textContent=r.score;$("#resultCoach").textContent=r.coach;
- let canvas=$("#resultPlot");if(r.type==="approach")drawApproach(canvas,r.shots,r.target);else if(r.type==="driver"){canvas.height=850;drawDriver(canvas,r.shots,r.corridor)}else{$(".plotcard").style.display="none"}
+
+
+function courseLevels(){const cutoff=new Date();cutoff.setDate(cutoff.getDate()-90);const low=cutoff.toISOString().slice(0,10),today=localDate(),r=db.rounds.filter(x=>x.date>=low&&x.date<=today&&x.attempts>0),n=r.reduce((s,x)=>s+x.attempts,0),m=r.reduce((s,x)=>s+x.made,0),confirmed=n>=100&&r.length>=5,value=n?100*m/n:0,tiers=[50,55,58,60,63,66,69,72,75,78],level=Math.max(1,tiers.filter(t=>value>=t).length);if(!n)return '<p class="muted">Log 4–6 ft attempts on the Rounds screen to see an on-course level.</p>';return '<div class="level-number">Level '+level+' <small> / 10 · '+(confirmed?'Confirmed':'Provisional')+'</small></div><div class="progress"><span style="width:'+level*10+'%"></span></div><p>'+value.toFixed(1)+'% · '+(n+' recorded attempts across '+r.length+' rounds')+'</p><p class="accent">'+(level<10?'Next: Level '+(level+1)+' at '+tiers[level]+'%':'Top on-course level reached')+'</p>';}
+function rounds(){return `<div class="eyebrow">From the mat to the course</div><h1>Is practice changing your rounds?</h1><div class="grid two section"><div class="card"><h2>Add a round summary</h2><div class="grid space"><label>Date<input id="roundDate" type="date" value="${localDate()}"></label><label>Course<input id="course" placeholder="Course name"></label><div class="grid two"><label>Gross score<input id="score" type="number" min="18" max="200"></label><label>Putting SG (optional)<input id="sg" type="number" step="0.01"></label></div><label>4–6 ft putts made / attempted<div class="grid two"><input aria-label="4 to 6 feet makes" id="rmade" type="number" min="0" placeholder="Made"><input aria-label="4 to 6 feet attempts" id="ratt" type="number" min="0" placeholder="Attempts"></div></label><label>41+ ft starts ending in 3+ putts / starts<div class="grid two"><input aria-label="Long putt three putts" id="rthree" type="number" min="0" placeholder="3+ putts"><input aria-label="Long putt starts" id="rstarts" type="number" min="0" placeholder="Starts"></div></label></div>${btn('Save round','saveRound()','primary full')}</div><div class="card"><h2>New round trends</h2>${roundTrends()}<p class="muted section">Enter round summaries to track how your practice carries over to the course.</p></div></div><div class="list section">${db.rounds.slice().reverse().map(r=>`<div class="card row between"><div><h3>${esc(r.course)}</h3><small>${date(r.date)} · ${r.score} gross${r.sg!=null?' · '+r.sg+' putting SG':''}</small></div>${btn('Remove',`removeRound('${r.id}')`,'small ghost')}</div>`).join('')}</div>`}
+function saveRound(){const names=['rmade','ratt','rthree','rstarts'],nums=names.map(id=>$('#'+id).value===''?null:Number($('#'+id).value));const score=Number($('#score').value);if(!$('#roundDate').value||!$('#course').value.trim()||!Number.isInteger(score)||score<18||score>200)return alert('Enter a date, course and valid gross score.');if(nums.some(x=>x!=null&&(!Number.isInteger(x)||x<0))||((nums[0]==null)!==(nums[1]==null))||((nums[2]==null)!==(nums[3]==null))||nums[0]>nums[1]||nums[2]>nums[3])return alert('Enter both values in a pair; successes cannot exceed attempts.');const sg=$('#sg').value===''?null:Number($('#sg').value);if(sg!=null&&!Number.isFinite(sg))return alert('Check putting SG.');db.rounds.push({id:uid(),date:$('#roundDate').value,course:$('#course').value.trim(),score,sg,made:nums[0],attempts:nums[1],three:nums[2],starts:nums[3]});save();render();toast('Round saved')}
+function removeRound(id){if(confirm('Remove this round?')){db.rounds=db.rounds.filter(r=>r.id!==id);save();render()}}
+function roundTrends(){const r=db.rounds;if(!r.length)return '<div class="empty">Add your next round to begin measuring transfer.</div>';const sum=k=>r.reduce((t,x)=>t+(x[k]||0),0);return `<div class="metric">${(sum('score')/r.length).toFixed(1)} <small>average score</small></div><p>4–6 ft: <b>${pct(sum('made'),sum('attempts'))}</b> · ${sum('attempts')} putts</p><p>41+ ft three-putts: <b>${pct(sum('three'),sum('starts'))}</b> · ${sum('starts')} starts</p><small>${r.length} newly recorded rounds. No inferred strokes-gained values.</small>`}
+function dataTools(){return `<details class="card section"><summary>Data, backups & sources</summary><p class="muted section">Practice saves to this browser on this device. It does not yet sync between your iPhone and laptop. Export a JSON backup before updating or moving the app. On iPhone you can find it in Safari Downloads or Files. It includes saved practice, exercises, rounds and paused sessions.</p><div class="row">${btn('Download JSON backup','exportData()','small')}${btn('Export attempts CSV','exportCSV()','small')}<label class="small">Restore JSON backup<input type="file" accept="application/json,.json" onchange="restoreData(this)"></label></div><p class="source muted section">Practice suggestions are based on your saved drill results.</p></details>`}
+function download(name,text,type){
+  const url=URL.createObjectURL(new Blob([text],{type}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=name;
+  link.hidden=true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
-function renderHistory(){
- tpl("historyTpl");let list=[...state.sessions].reverse();$("#historyList").innerHTML=list.length?list.map(s=>`<div class="historyitem"><div><b>${s.type==="approach"?s.club+" Approach":s.type==="driver"?"Driver Challenge":s.club+" Technique"}</b><small>${new Date(s.date).toLocaleDateString()}${s.focus?" · "+s.focus:""}</small></div><strong>${s.score??Math.round(s.goodPct||0)}/100</strong></div>`).join(""):`<div class="callout">No sessions yet. Complete a challenge and your history will appear here.</div>`
+function exportData(){download('scratch-lab-backup-'+localDate()+'.json',JSON.stringify({version:1,...db},null,2),'application/json')}
+function exportCSV(){const rows=[['session_id','date','surface','device','gate','drill','distance_ft','made_or_passed','result','leave_ft','estimated_slope','measured_slope','intended_line_and_pace','blast_face_deg','break_direction','miss_reason','tags','hole_location']];db.sessions.forEach(s=>s.attempts.forEach(a=>rows.push([s.id,s.date,s.settings.surface,s.settings.device,s.settings.gate,a.drill,a.distance,a.made,a.result,a.leave,a.estimate,a.actual,a.quality,a.face,a.breakDirection,a.missReason,(s.settings.tags??[]).join(" | "),a.hole])));download('scratch-lab-attempts.csv',rows.map(row=>row.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(',')).join('\r\n'),'text/csv')}
+function readBackup(text){
+  const backup=JSON.parse(text);
+  if(backup?.version!==1||!Array.isArray(backup.sessions)||!Array.isArray(backup.rounds)){
+    throw Error('Choose a Scratch Lab JSON backup.');
+  }
+  const hasIdentity=record=>typeof record?.id==='string'&&/^[\w-]+$/.test(record.id)
+    &&typeof record.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(record.date);
+  const validTags=tags=>Array.isArray(tags)&&tags.every(tag=>typeof tag==='string'&&tag.trim()===tag&&tag.length>0&&tag.length<=60);
+  if(backup.tags!=null&&!validTags(backup.tags))throw Error('Invalid equipment or conditions tags.');
+  const optionalNumber=value=>value==null||Number.isFinite(value);
+  const validChallenge=session=>{
+    const entries=session.attempts.filter(attempt=>attempt.drill===challenge.id);
+    if(!(Array.isArray(session.plan)&&session.plan.includes(challenge.id))&&!entries.length)return true;
+    return Array.isArray(session.plan)&&session.plan.length===1&&session.plan[0]===challenge.id
+      &&entries.length===session.attempts.length
+      &&entries.every(attempt=>challengeHoles.includes(attempt.hole)&&challenge.dist.includes(attempt.distance))
+      &&new Set(entries.map(attempt=>attempt.hole+':'+attempt.distance)).size===entries.length;
+  };
+  const validQuick=session=>{
+    const entries=session.attempts.filter(attempt=>attempt.drill===quick.id);
+    if(!(Array.isArray(session.plan)&&session.plan.includes(quick.id))&&!entries.length)return true;
+    const {quickDistance,quickCount}=session.settings;
+    return Array.isArray(session.plan)&&session.plan.length===1&&session.plan[0]===quick.id
+      &&Number.isFinite(quickDistance)&&quickDistance>=0.5&&quickDistance<=100
+      &&Number.isInteger(quickCount)&&quickCount>=1&&quickCount<=100
+      &&entries.length===session.attempts.length&&entries.length<=quickCount
+      &&entries.every(attempt=>attempt.distance===quickDistance);
+  };
+  const validSession=session=>hasIdentity(session)
+    &&['outdoor','indoor'].includes(session.settings?.surface)
+    &&(session.settings.tags==null||validTags(session.settings.tags))
+    &&optionalNumber(session.settings.radius)
+    &&optionalNumber(session.settings.gateDistance)
+    &&Array.isArray(session.attempts)
+    &&session.attempts.every(attempt=>dby(attempt?.drill)&&typeof attempt.made==='boolean'
+      &&Number.isFinite(attempt.distance)&&optionalNumber(attempt.leave))&&validChallenge(session)&&validQuick(session);
+  if(!backup.sessions.every(validSession))throw Error('Invalid saved practice data.');
+  const active=backup.active??null;
+  if(active!==null&&(!validSession(active)||!Array.isArray(active.plan)
+    ||!active.plan.every(id=>dby(id))||!Number.isInteger(active.stage)
+    ||active.stage<0||active.stage>=active.plan.length||!Array.isArray(active.completed))){
+    throw Error('Invalid paused session data.');
+  }
+  if(!backup.rounds.every(round=>hasIdentity(round)&&Number.isFinite(round.score)
+    &&['sg','made','attempts','three','starts'].every(field=>optionalNumber(round[field])))){
+    throw Error('Invalid round data.');
+  }
+  const exercises=backup.exercises==null?null:Perf.readData(backup.exercises);
+  return {sessions:backup.sessions,rounds:backup.rounds,active,...(backup.tags?{tags:backup.tags}:{}),...(exercises?{exercises}:{})};
 }
-function renderSettings(){
- tpl("settingsTpl");$("#bagEditor").innerHTML=state.bag.map((c,i)=>`<div class="bagrow"><span>${c.club}</span><input data-i="${i}" data-k="carry" type="number" value="${c.carry}" aria-label="${c.club} carry"><input data-i="${i}" data-k="speed" type="number" value="${c.speed}" aria-label="${c.club} speed"></div>`).join("");
- $("#saveBag").onclick=()=>{$$("#bagEditor input").forEach(x=>state.bag[+x.dataset.i][x.dataset.k]=+x.value);save();nav("home")}
+
+async function restoreData(input){
+  const file=input.files[0];
+  if(!file)return;
+  input.value='';
+  let backup;
+  try{backup=readBackup(await file.text())}
+  catch(error){alert('Could not restore: '+error.message);return}
+  const contents=backup.sessions.length+' saved sessions, '+backup.rounds.length+' rounds, '+(backup.exercises?.history.length??0)+' exercise results and '
+    +(backup.active?'one paused session':'no paused session');
+  if(!confirm('Restore '+contents+'? This replaces all Scratch Lab records on this device. Export your current backup first if you want to keep it.'))return;
+  if(!save(backup))return;
+  db=backup;
+  Perf.attach(db.exercises);
+  puttEntry={};
+  statsFilter.tag='';
+  nav('home');
+  toast('Backup restored');
 }
+Perf.attach(db.exercises);
 render();
 
-if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}
+
+
