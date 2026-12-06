@@ -8,6 +8,12 @@ const Perf=(()=>{
  pressure:{name:'Pressure 9',tag:'9 holes · 4–50 ft',description:'Play nine scoring scenarios. Putt out each hole, then face a final putt to win.',puttout:true},
  gate:{name:'6ft Start Line',tag:'30 putts · WhyGolf',description:'Use one straight 6 ft line and keep the gate fixed. Record where each ball crosses the gate, not whether it holes.'}
  };
+ const outcomes=[['long-left','Long left'],['long','Long'],['long-right','Long right'],
+  ['left','Left'],['holed','Holed'],['right','Right'],['short-left','Short left'],['short','Short'],['short-right','Short right']];
+ const directions=outcomes.map(([id])=>id).filter(id=>id!=='holed');
+ const labelFor=id=>outcomes.find(row=>row[0]===id)?.[1]??'Missed';
+ const shortLeaves=[.5,1,2,3,4,5,6,7,8,9,10,12],longLeaves=[15,18,20,25,30,35,40,50,60,75,100,125,150,175,200];
+ const formatLeave=d=>d===.5?'Tap-in (under 1 ft)':d+' ft';
  const levels={zone:[[18,'Bronze'],[21,'Silver'],[24,'Gold'],[27,'Elite'],[30,'Perfect']],footage:[[50,'Bronze'],[70,'Silver'],[85,'Gold'],[100,'Elite'],[125,'Exceptional']]};
  const unit=n=>Number(n.toFixed(1)), sum=a=>a.reduce((x,y)=>x+y,0), rate=(a,n)=>n?Math.round(100*a/n)+'%':'—';
  const shuffle=(a,rand)=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -36,9 +42,9 @@ const Perf=(()=>{
   const [left,through,right]=counts(a);
   const blocks=Array.from({length:Math.ceil(a.length/10)},(_,i)=>counts(a.slice(10*i,i*10+10)));
   const shorts=groups.map(g=>g[0]).filter(x=>x&&x.d>=4&&x.d<=6);
-  return {left,through,right,blocks,foot,three,one,two,holes:holes.length,putts:a.length,makes:holed.length,points,win,scenarios,short:rate(shorts.filter(x=>x.result==='holed').length,shorts.length),avgLeave:leaves.length?unit(sum(leaves.map(x=>x.leave))/leaves.length):null,within:rate(within,leaves.length),inside3:rate(leaves.filter(x=>x.leave<=3).length,leaves.length),shortLeave:leaves.filter(x=>x.direction==='short').length,longLeave:leaves.filter(x=>x.direction==='long').length};
+  return {left,through,right,blocks,foot,three,one,two,holes:holes.length,putts:a.length,makes:holed.length,points,win,scenarios,short:rate(shorts.filter(x=>x.result==='holed').length,shorts.length),avgLeave:leaves.length?unit(sum(leaves.map(x=>x.leave))/leaves.length):null,within:rate(within,leaves.length),inside3:rate(leaves.filter(x=>x.leave<=3).length,leaves.length),shortLeave:leaves.filter(x=>x.direction?.startsWith('short')).length,longLeave:leaves.filter(x=>x.direction?.startsWith('long')).length};
  }
- let data={active:null,history:[]},sel=null,show=null,error='',lock=0,storageOk=true,returnTab='practice';
+ let data={active:null,history:[]},sel=null,show=null,error='',lock=0,storageOk=true,returnTab='practice',gateChoice=null;
  function readData(raw){
   const bad=()=>{throw Error('Invalid putting exercise data.')};
   if(!raw||!Array.isArray(raw.history)||raw.history.length>10000)bad();
@@ -58,6 +64,12 @@ const Perf=(()=>{
    for(const x of s.attempts){
     if(!x||current(clean).i!==x.i||!Number.isFinite(x.d)||!record(clean,x.result,{d:x.d,leave:x.leave,direction:x.direction})||clean.attempts.at(-1).d!==x.d)bad()
    }
+   if(s.pending!=null){
+    const q=s.pending;
+    if(completed||!modes[s.id].puttout||current(clean).i>=clean.targets.length||
+      ![...directions,'miss'].includes(q.direction)||!Number.isFinite(q.adjust)||q.adjust<.5||q.adjust>200)bad();
+    clean.pending={direction:q.direction,adjust:q.adjust,expanded:q.expanded===true};
+   }
    if(completed){if(current(clean).i!==clean.targets.length||!Number.isFinite(s.ended)||!Number.isFinite(new Date(s.ended).getTime()))bad();clean.ended=s.ended}
    return clean;
   };
@@ -73,7 +85,7 @@ const Perf=(()=>{
  function unfinished(){
   const s=data.active;if(!s)return '';
   const progress=current(s),m=modes[s.id];
-  const where=progress.i===s.targets.length?'Finished, ready to save':
+  const where=s.pending?'Select the leave for your last miss':progress.i===s.targets.length?'Finished, ready to save':
     (m.puttout?'Hole ':'Putt ')+(progress.i+1)+' of '+s.targets.length+(progress.d!==undefined?' · Return putt from '+progress.d+' ft':'');
   return '<article class="card section pc-paused"><div class="eyebrow">Unfinished exercise</div><h2>'+m.name+'</h2><p class="muted">'+where+(s.setting?' · Gate setting '+s.setting:'')+'</p><div class="pc-actions">'+action('Resume exercise','resume','primary')+action('Discard unfinished exercise','discard','ghost')+'</div></article>';
  }
@@ -86,11 +98,11 @@ const Perf=(()=>{
   if(!Number.isFinite(distance)||distance<=0||distance>200)return false;
   const x={i,d:distance,result};
   if(result==='miss'&&modes[s.id].puttout){if(!Number.isFinite(hints.leave)||hints.leave<=0||hints.leave>200)return false;x.leave=hints.leave}
-  if(result==='miss'&&['left','right','short','long'].includes(hints.direction))x.direction=hints.direction;
+  if(result==='miss'&&directions.includes(hints.direction))x.direction=hints.direction;
   if(s.attempts.length>=2000)return false;
   s.attempts.push(x);return true;
  }
- const action=(label,key,clazz='')=>'<button type="button" class="'+clazz+'" data-pa="'+key+'">'+label+'</button>';
+ const action=(label,key,clazz='',attrs='')=>'<button type="button" class="'+clazz+'" data-pa="'+key+'"'+attrs+'>'+label+'</button>';
  const fmt=(n)=>n>0?'+'+n:n===0?'E':String(n);
  function summary(s,live=false){
   const v=stats(s),m=modes[s.id];
@@ -147,6 +159,15 @@ const Perf=(()=>{
    unfinished()+
    '<div class="tour-library pc-cards">'+Object.entries(modes).map(([id,m])=>'<article class="card tour-drill"><span class="eyebrow">' +m.tag+ '</span><h3>'+m.name+'</h3><p>'+m.description+'</p>'+(!data.active?action('Start '+m.name,'open:'+id,'primary'):data.active.id===id?action('Resume '+m.name,'resume','primary'):'')+'</article>').join('')+'</div>'+history;
  }
+ function leaveButtons(q){
+  return '<h3 id="pc-leave-heading">How far did it finish?</h3><p class="muted">Last result: '+labelFor(q.direction)+'. Tap the leave for your next putt.</p>'+
+    '<div class="pc-tap-grid pc-leave-grid" role="group" aria-labelledby="pc-leave-heading">'+shortLeaves.map(d=>action(formatLeave(d),'leave:'+d,'',' aria-label="'+formatLeave(d)+'"')).join('')+'</div>'+
+    '<div class="pc-actions">'+action(q.expanded?'Fewer distances':'More distances or half feet','leave-options','ghost small',' aria-expanded="'+q.expanded+'"')+' '+action('Change last result','cancel-miss','ghost small')+'</div>'+
+    (q.expanded?'<div class="pc-tap-grid pc-leave-grid">'+longLeaves.map(d=>action(formatLeave(d),'leave:'+d)).join('')+'</div>'+
+      '<div class="pc-stepper" role="group" aria-label="Adjust leave in half feet">'+action('− ½ ft','adjust-down','ghost')+
+      '<strong aria-live="polite">'+q.adjust+' ft</strong>'+action('+ ½ ft','adjust-up','ghost')+'</div>'+
+      action('Use '+q.adjust+' ft','leave:'+q.adjust,'primary'):'');
+ }
  function view(){
   const head='<div class="eyebrow">Practice · putting exercise</div>'+(storageOk?'':'<p role="alert">Couldn’t save to browser storage. Keep this page open and try again.</p>');
   if(show!==null){let s=data.history[show];if(!s){show=null;return view()}
@@ -156,17 +177,27 @@ const Perf=(()=>{
   if(data.active&&!sel){const s=data.active,c=current(s),t=s.targets[c.i],m=modes[s.id];
    if(!t)return head+'<h1>'+m.name+'</h1><p>Test complete. Save the result to compare it with future sessions.</p>'+summary(s)+action('Save result','save','primary')+' '+action('Undo last putt','undo','ghost')+' '+action('Pause','pause','ghost');
    const gate=s.id==='gate',putt=c.d!==undefined,progress=c.i+1;
+   const n=s.attempts.filter(a=>a.i===c.i).length+1;
+   const stage=m.puttout?(n===1?'First putt':n===2?'Second putt':'Putt '+n):'Putt result';
+   const contextual=putt?'Return putt':t.scenario??t.line;
+   const an='<div class="eyebrow">'+contextual+'</div><h2 class="pc-play-distance">'+(c.d??t.d)+' ft</h2>';
+   const chooser=gate?
+    '<div class="pc-actions pc-gate" aria-label="Gate result">'+action('Missed left','left')+action('Through gate','through','primary')+action('Missed right','right')+'</div>':
+    s.pending?leaveButtons(s.pending):
+    m.puttout?'<h3 id="pc-putt-stage">'+stage+' result</h3><div class="pc-tap-grid" role="group" aria-labelledby="pc-putt-stage">'+
+      outcomes.map(([id,label])=>action(label,id==='holed'?'holed':'miss:'+id,id==='holed'?'primary':'')).join('')+'</div>'+
+      '<div class="pc-actions">'+action('Missed, direction unknown','miss','ghost small')+'</div>':
+    '<h3>'+stage+'</h3><div class="pc-actions pc-quick">'+action('Holed','holed','primary')+action('Missed','miss')+'</div>'+
+      '<details class="pc-direction-detail"><summary>Log a miss direction</summary><div class="pc-tap-grid">'+directions.map(id=>action(labelFor(id),'miss:'+id)).join('')+'</div></details>';
    return head+'<h1>'+m.name+'</h1><p class="muted">'+(m.puttout?'Hole ':'Putt ')+progress+' of '+s.targets.length+(gate?' · Block '+Math.ceil(progress/10)+' of 3 · Gate setting '+s.setting:'')+'</p>'+
-   '<div class="card"><div class="eyebrow">'+(t.scenario??(putt?'Return putt':t.line))+'</div><h2>'+(c.d??t.d)+' ft</h2>'+
-   (gate?'<div class="pc-actions pc-gate">'+action('Missed left','left')+action('Through gate','through','primary')+action('Missed right','right')+'</div>':
-    '<div class="pc-fields">'+(m.puttout&&!putt?'<label>Actual start (ft)<input id="pc-start" type="number" step="any" min="0.1" max="200" inputmode="decimal" value="'+t.d+'"></label>':'')+
-    (m.puttout?'<label>Leave if missed (ft)<input id="pc-leave" type="number" step="any" min="0.1" max="200" inputmode="decimal" placeholder="e.g. 2.5"></label>':'')+
-    '<label>Miss direction (optional)<select id="pc-dir"><option value="">Not set</option><option value="left">Left</option><option value="right">Right</option><option value="short">Short</option><option value="long">Long</option></select></label></div>'+
-    '<div class="pc-actions">'+action('Holed','holed','primary')+action('Missed','miss')+'</div>')+
-   '<p id="pc-error" role="alert">'+error+'</p></div>'+summary(s,true)+action('Undo last putt','undo','ghost')+' '+action('Pause','pause','ghost');
+   '<div class="card pc-play">'+an+chooser+'<p id="pc-error" role="alert">'+error+'</p></div>'+
+   '<div class="pc-actions">'+action('Undo last putt','undo','ghost')+' '+action('Pause','pause','ghost')+'</div>'+summary(s,true);
   }
+
   if(sel&&modes[sel]){let m=modes[sel];return head+'<h1>'+m.name+'</h1><p class="muted">'+m.tag+'</p><p>'+m.description+'</p>'+
-   (sel==='gate'?'<label class="pc-setting">WhyGolf gate setting<select id="pc-setting"><option value="">Choose 1–4</option>'+[1,2,3,4].map(n=>'<option>'+n+'</option>').join('')+'</select></label>':'')+
+   (sel==='gate'?'<h3 id="pc-gate-settings">WhyGolf gate setting</h3><div class="pc-gate-settings" role="group" aria-labelledby="pc-gate-settings">'+
+    [1,2,3,4].map(n=>action(n,'setting:'+n,gateChoice===n?'primary':'',' aria-pressed="'+(gateChoice===n)+'"')).join('')+'</div>':'')+
+
    '<p id="pc-error" role="alert">'+error+'</p>'+action('Start test','start','primary')+' '+action('Back to Practice','back','ghost');
   }
   return catalogue();
@@ -174,24 +205,40 @@ const Perf=(()=>{
  function fail(msg){error=msg;const node=document.querySelector('#pc-error');if(node)node.textContent=msg}
  function handle(k){
   error=''; const s=data.active;
-  if(k.startsWith('open:')&&!s){sel=k.slice(5);show=null;returnTab='practice';page='performance'}
+  if(k.startsWith('open:')&&!s){sel=k.slice(5);show=null;gateChoice=null;returnTab='practice';page='performance'}
   else if(k.startsWith('history:')||k.startsWith('stats-history:')){show=Number(k.split(':')[1]);returnTab=k.startsWith('stats-')?'stats':'practice';page='performance'}
   else if(k==='back'){sel=null;show=null;page=returnTab}
-  else if(k==='start'&&modes[sel]&&!s){const setting=sel==='gate'?Number(document.querySelector('#pc-setting').value):null;if(sel==='gate'&&![1,2,3,4].includes(setting))return fail('Choose a gate setting first.');
+  else if(k.startsWith('setting:')&&sel==='gate'&&!s){const n=Number(k.slice(8));if([1,2,3,4].includes(n))gateChoice=n}
+  else if(k==='start'&&modes[sel]&&!s){const setting=sel==='gate'?gateChoice:null;if(sel==='gate'&&![1,2,3,4].includes(setting))return fail('Choose a gate setting first.');
    data.active={id:sel,version:1,setting,mode:'standard',sessionId:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),started:Date.now(),targets:targets(sel),attempts:[]};sel=null;storeExercise()}
   else if(k==='pause'&&s){sel=null;page=returnTab;storeExercise()}
   else if(k==='resume'&&s){returnTab=page==='home'?'home':'practice';sel=null;show=null;page='performance'}
   else if(k==='discard'&&s){if(!confirm('Discard this unfinished test? Completed results are kept.'))return;if(!commit({...data,active:null}))return;sel=null}
-  else if(k==='undo'&&s){s.attempts.pop();storeExercise()}
+  else if(k==='undo'&&s){if(s.pending)delete s.pending;else s.attempts.pop();storeExercise()}
   else if(k==='save'&&s&&current(s).i===s.targets.length){const finished={...s,ended:Date.now()};if(!commit({active:null,history:[finished,...data.history]}))return;show=0}
-  else if(s&&['left','through','right','holed','miss'].includes(k)){
+  else if(s&&s.pending&&['cancel-miss','leave-options','adjust-up','adjust-down'].includes(k)){
+   if(k==='cancel-miss')delete s.pending;
+   else if(k==='leave-options')s.pending.expanded=!s.pending.expanded;
+   else s.pending.adjust=Math.max(.5,Math.min(200,s.pending.adjust+(k==='adjust-up'?.5:-.5)));
+   storeExercise()
+  }
+  else if(s&&s.pending&&k.startsWith('leave:')){
+   const leave=Number(k.slice(6));if(!record(s,'miss',{leave,direction:s.pending.direction}))return fail('Choose a valid leave distance.');
+   delete s.pending;lock=Date.now()+280;storeExercise()
+  }
+  else if(s&&!s.pending&&(k==='miss'||k.startsWith('miss:'))){
    if(Date.now()<lock)return;
-   const ds=document.querySelector('#pc-start'),ls=document.querySelector('#pc-leave');
-   if(!record(s,k,{d:ds?Number(ds.value):undefined,leave:ls?Number(ls.value):undefined,direction:document.querySelector('#pc-dir')?.value}))return fail(k==='miss'?'Enter a valid start and positive leave distance.':'Enter a valid positive starting distance.');
-   lock=Date.now()+280;storeExercise();
+   const direction=k.startsWith('miss:')?k.slice(5):'miss';
+   if(direction!=='miss'&&!directions.includes(direction))return;
+   if(modes[s.id].puttout){s.pending={direction,adjust:2.5,expanded:false};storeExercise()}
+   else if(record(s,'miss',{direction})){lock=Date.now()+280;storeExercise()}
+  }
+  else if(s&&!s.pending&&['left','through','right','holed'].includes(k)){
+   if(Date.now()<lock)return;
+   if(record(s,k)){lock=Date.now()+280;storeExercise()}
   }
   render();
-  if(k==='save'||k==='start'||k==='back'||k.includes('history:')||k.startsWith('open:')||k==='resume')window.scrollTo(0,0);
+  if(k==='save'||k==='start'||k==='back'||k.includes('history:')||k.startsWith('open:')||k==='resume'||k.startsWith('leave:'))window.scrollTo(0,0);
  }
  return {catalogue,view,handle,stats,targets,record,current,attach,readData,statsPanel,unfinished,navTab:()=>returnTab==='stats'?'stats':'practice'};
 })();
