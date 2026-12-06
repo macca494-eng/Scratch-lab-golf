@@ -12,8 +12,8 @@ const Perf=(()=>{
   ['left','Left'],['holed','Holed'],['right','Right'],['short-left','Short left'],['short','Short'],['short-right','Short right']];
  const directions=outcomes.map(([id])=>id).filter(id=>id!=='holed');
  const labelFor=id=>outcomes.find(row=>row[0]===id)?.[1]??'Missed';
- const shortLeaves=[.5,1,2,3,4,5,6,7,8,9,10,12],longLeaves=[15,18,20,25,30,35,40,50,60,75,100,125,150,175,200];
- const formatLeave=d=>d===.5?'Tap-in (under 1 ft)':d+' ft';
+ const shortLeaves=[1,2,3,4,5,6,7,8,9,10,12],longLeaves=[15,18,20,25,30,35,40,50,60,75,100,125,150,175,200];
+ const formatLeave=d=>d+' ft';
  const levels={zone:[[18,'Bronze'],[21,'Silver'],[24,'Gold'],[27,'Elite'],[30,'Perfect']],footage:[[50,'Bronze'],[70,'Silver'],[85,'Gold'],[100,'Elite'],[125,'Exceptional']]};
  const unit=n=>Number(n.toFixed(1)), sum=a=>a.reduce((x,y)=>x+y,0), rate=(a,n)=>n?Math.round(100*a/n)+'%':'—';
  const shuffle=(a,rand)=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -161,7 +161,7 @@ const Perf=(()=>{
  }
  function leaveButtons(q){
   return '<h3 id="pc-leave-heading">How far did it finish?</h3><p class="muted">Last result: '+labelFor(q.direction)+'. Tap the leave for your next putt.</p>'+
-    '<div class="pc-tap-grid pc-leave-grid" role="group" aria-labelledby="pc-leave-heading">'+shortLeaves.map(d=>action(formatLeave(d),'leave:'+d,'',' aria-label="'+formatLeave(d)+'"')).join('')+'</div>'+
+    '<div class="pc-tap-grid pc-leave-grid" role="group" aria-labelledby="pc-leave-heading">'+action('Tap-in (1 ft)','tap-in','primary')+shortLeaves.map(d=>action(formatLeave(d),'leave:'+d,'',' aria-label="'+formatLeave(d)+'"')).join('')+'</div>'+
     '<div class="pc-actions">'+action(q.expanded?'Fewer distances':'More distances or half feet','leave-options','ghost small',' aria-expanded="'+q.expanded+'"')+' '+action('Change last result','cancel-miss','ghost small')+'</div>'+
     (q.expanded?'<div class="pc-tap-grid pc-leave-grid">'+longLeaves.map(d=>action(formatLeave(d),'leave:'+d)).join('')+'</div>'+
       '<div class="pc-stepper" role="group" aria-label="Adjust leave in half feet">'+action('− ½ ft','adjust-down','ghost')+
@@ -222,6 +222,13 @@ const Perf=(()=>{
    else s.pending.adjust=Math.max(.5,Math.min(200,s.pending.adjust+(k==='adjust-up'?.5:-.5)));
    storeExercise()
   }
+  else if(s&&s.pending&&k==='tap-in'){
+   const next={...s,attempts:[...s.attempts]};
+   if(!record(next,'miss',{leave:1,direction:s.pending.direction})||!record(next,'holed'))return fail('Could not record the tap-in. Nothing was added.');
+   delete next.pending;
+   if(!commit({...data,active:next}))return;
+   lock=Date.now()+280;
+  }
   else if(s&&s.pending&&k.startsWith('leave:')){
    const leave=Number(k.slice(6));if(!record(s,'miss',{leave,direction:s.pending.direction}))return fail('Choose a valid leave distance.');
    delete s.pending;lock=Date.now()+280;storeExercise()
@@ -238,7 +245,7 @@ const Perf=(()=>{
    if(record(s,k)){lock=Date.now()+280;storeExercise()}
   }
   render();
-  if(k==='save'||k==='start'||k==='back'||k.includes('history:')||k.startsWith('open:')||k==='resume'||k.startsWith('leave:'))window.scrollTo(0,0);
+  if(k==='save'||k==='start'||k==='back'||k.includes('history:')||k.startsWith('open:')||k==='resume'||k.startsWith('leave:')||k==='tap-in')window.scrollTo(0,0);
  }
  return {catalogue,view,handle,stats,targets,record,current,attach,readData,statsPanel,unfinished,navTab:()=>returnTab==='stats'?'stats':'practice'};
 })();
