@@ -356,3 +356,9 @@ main > h1, .tour-page-title { font-size: clamp(36px, 7vw, 60px); line-height: .9
   .tour-scoreboard small { font-size: 11px; }
   .challenge-table { font-size: 12px; }
 }
+
+.setup-tag-field { margin: 12px 0 16px; min-width: 0; }
+.setup-tag-field > p { margin-bottom: 8px; }
+.setup-tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.setup-tag-list .check { min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; max-width: 100%; overflow-wrap: anywhere; cursor: pointer; }
+.setup-tag-list .check input { flex: 0 0 18px; accent-color: var(--lime); }

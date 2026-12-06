@@ -61,6 +61,7 @@ const Perf=(()=>{
     if(s.id==='pressure'&&(!scenarios.includes(t.scenario)||![1,2].includes(t.par)))bad();
     return {d:t.d,line:t.line,...(s.id==='pressure'?{scenario:t.scenario,par:t.par}:{})}
    }),attempts:[]};
+   if(s.tags!=null){if(!validTags(s.tags))bad();clean.tags=uniqueTags(s.tags)}
    for(const x of s.attempts){
     if(!x||current(clean).i!==x.i||!Number.isFinite(x.d)||!record(clean,x.result,{d:x.d,leave:x.leave,direction:x.direction})||clean.attempts.at(-1).d!==x.d)bad()
    }
@@ -136,15 +137,16 @@ const Perf=(()=>{
   if(id==='footage')return n+' ft holed';
   return id==='defence'?n+' points':fmt(n)+' relative to par';
  }
- function statsPanel(){
+ function statsOptions(selected){return Object.entries(modes).map(([id,m])=>'<option value="exercise:'+id+'" '+(selected==='exercise:'+id?'selected':'')+'>'+m.name+'</option>').join('')}
+ function statsPanel(tags=[],exercise=null){
   const groups=Object.keys(modes).flatMap(id=>(id==='gate'?[1,2,3,4]:[null]).map(setting=>({id,setting})));
-  const saved=data.history.map((s,i)=>({s,i,v:stats(s)}));
+  const saved=data.history.map((s,i)=>({s,i})).filter(({s})=>(!exercise||s.id===exercise)&&matchesTags(s.tags??[],tags)).map(item=>({...item,v:stats(item.s)}));
   function row({s,i,v}){
-   return '<li><span>'+date(s.ended)+' · '+resultLabel(s,v)+'</span> '+action('Review','stats-history:'+i,'small ghost')+'</li>';
+   return '<li><span>'+date(s.ended)+' · '+resultLabel(s,v)+(s.tags?.length?' · '+s.tags.map(esc).join(', '):'')+'</span> '+action('Review','stats-history:'+i,'small ghost')+'</li>';
   }
   return '<section id="pc" class="section" aria-labelledby="pc-stats-title"><h2 id="pc-stats-title">Additional exercise stats</h2>'+
-   '<p class="muted">Completed results only. These results sit separately from the putting drill filters above. Gate settings are compared separately.</p>'+
-   (!saved.length?'<p class="card empty">Save an exercise result to see it here.</p>':'<div class="tour-library pc-stats-grid">'+groups.map(({id,setting})=>{
+   '<p class="muted">Completed results only. Uses the same tag filters above. Gate settings are compared separately.</p>'+
+   (!saved.length?'<p class="card empty">'+(data.history.length?'No saved exercises match these filters.':'Save an exercise result to see it here.')+'</p>':'<div class="tour-library pc-stats-grid">'+groups.map(({id,setting})=>{
     const h=saved.filter(({s})=>s.id===id&&s.setting===setting);if(!h.length)return '';
     const scores=h.map(({s})=>metric(s)),low=['round','pressure'].includes(id),last=scores.slice(0,5);
     return '<article class="card pc-stat" data-exercise="'+id+'"'+(setting?' data-setting="'+setting+'"':'')+'><h3>'+modes[id].name+(setting?' · Setting '+setting:'')+'</h3>'+
@@ -171,8 +173,8 @@ const Perf=(()=>{
  function view(){
   const head='<div class="eyebrow">Practice · putting exercise</div>'+(storageOk?'':'<p role="alert">Couldn’t save to browser storage. Keep this page open and try again.</p>');
   if(show!==null){let s=data.history[show];if(!s){show=null;return view()}
-   const comparable=data.history.filter(h=>h.id===s.id&&h.setting===s.setting),high=!['round','pressure'].includes(s.id),scores=comparable.map(metric);
-   return head+'<h1>'+modes[s.id].name+'</h1><p class="muted">Saved '+date(s.ended)+(s.setting?' · Gate setting '+s.setting:'')+'</p>'+summary(s)+'<p class="muted">Personal best: '+(high?Math.max(...scores):Math.min(...scores))+' · Last '+Math.min(5,scores.length)+' average: '+unit(sum(scores.slice(0,5))/Math.min(5,scores.length))+(s.id==='gate'?' gate passes / 30':'')+'</p>'+action('Back to '+(returnTab==='stats'?'Stats':returnTab==='home'?'Today':'Practice'),'back','primary');
+   const comparable=data.history.filter(h=>h.id===s.id&&h.setting===s.setting&&(returnTab!=='stats'||matchesTags(h.tags??[],activeStatTags()))),high=!['round','pressure'].includes(s.id),scores=comparable.map(metric);
+   return head+'<h1>'+modes[s.id].name+'</h1><p class="muted">Saved '+date(s.ended)+(s.setting?' · Gate setting '+s.setting:'')+'</p>'+(s.tags?.length?'<p class="muted">Tags: '+s.tags.map(esc).join(', ')+'</p>':'')+summary(s)+'<p class="muted">Personal best: '+(high?Math.max(...scores):Math.min(...scores))+' · Last '+Math.min(5,scores.length)+' average: '+unit(sum(scores.slice(0,5))/Math.min(5,scores.length))+(s.id==='gate'?' gate passes / 30':'')+'</p>'+action('Back to '+(returnTab==='stats'?'Stats':returnTab==='home'?'Today':'Practice'),'back','primary');
   }
   if(data.active&&!sel){const s=data.active,c=current(s),t=s.targets[c.i],m=modes[s.id];
    if(!t)return head+'<h1>'+m.name+'</h1><p>Test complete. Save the result to compare it with future sessions.</p>'+summary(s)+action('Save result','save','primary')+' '+action('Undo last putt','undo','ghost')+' '+action('Pause','pause','ghost');
@@ -198,19 +200,20 @@ const Perf=(()=>{
    (sel==='gate'?'<h3 id="pc-gate-settings">WhyGolf gate setting</h3><div class="pc-gate-settings" role="group" aria-labelledby="pc-gate-settings">'+
     [1,2,3,4].map(n=>action(n,'setting:'+n,gateChoice===n?'primary':'',' aria-pressed="'+(gateChoice===n)+'"')).join('')+'</div>':'')+
 
-   '<p id="pc-error" role="alert">'+error+'</p>'+action('Start test','start','primary')+' '+action('Back to Practice','back','ghost');
+   tagSetupFields()+'<p id="pc-error" role="alert">'+error+'</p>'+action('Start test','start','primary')+' '+action('Back to Practice','back','ghost');
   }
   return catalogue();
  }
  function fail(msg){error=msg;const node=document.querySelector('#pc-error');if(node)node.textContent=msg}
  function handle(k){
   error=''; const s=data.active;
-  if(k.startsWith('open:')&&!s){sel=k.slice(5);show=null;gateChoice=null;returnTab='practice';page='performance'}
+  if(k.startsWith('open:')&&!s){sel=k.slice(5);show=null;gateChoice=null;setupTags=[];returnTab='practice';page='performance'}
   else if(k.startsWith('history:')||k.startsWith('stats-history:')){show=Number(k.split(':')[1]);returnTab=k.startsWith('stats-')?'stats':'practice';page='performance'}
   else if(k==='back'){sel=null;show=null;page=returnTab}
-  else if(k.startsWith('setting:')&&sel==='gate'&&!s){const n=Number(k.slice(8));if([1,2,3,4].includes(n))gateChoice=n}
+  else if(k.startsWith('setting:')&&sel==='gate'&&!s){const n=Number(k.slice(8)),draft=$('#new-tag')?.value;if([1,2,3,4].includes(n))gateChoice=n;render();if(draft&&$('#new-tag'))$('#new-tag').value=draft;return}
   else if(k==='start'&&modes[sel]&&!s){const setting=sel==='gate'?gateChoice:null;if(sel==='gate'&&![1,2,3,4].includes(setting))return fail('Choose a gate setting first.');
-   data.active={id:sel,version:1,setting,mode:'standard',sessionId:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),started:Date.now(),targets:targets(sel),attempts:[]};sel=null;storeExercise()}
+   if(!addSetupTag())return;
+   data.active={id:sel,version:1,setting,mode:'standard',tags:[...setupTags],sessionId:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),started:Date.now(),targets:targets(sel),attempts:[]};sel=null;storeExercise()}
   else if(k==='pause'&&s){sel=null;page=returnTab;storeExercise()}
   else if(k==='resume'&&s){returnTab=page==='home'?'home':'practice';sel=null;show=null;page='performance'}
   else if(k==='discard'&&s){if(!confirm('Discard this unfinished test? Completed results are kept.'))return;if(!commit({...data,active:null}))return;sel=null}
@@ -247,10 +250,10 @@ const Perf=(()=>{
   render();
   if(k==='save'||k==='start'||k==='back'||k.includes('history:')||k.startsWith('open:')||k==='resume'||k.startsWith('leave:')||k==='tap-in')window.scrollTo(0,0);
  }
- return {catalogue,view,handle,stats,targets,record,current,attach,readData,statsPanel,unfinished,navTab:()=>returnTab==='stats'?'stats':'practice'};
+ return {catalogue,view,handle,stats,targets,record,current,attach,readData,statsPanel,statsOptions,unfinished,navTab:()=>returnTab==='stats'?'stats':'practice'};
 })();
 function performance(){return '<section id="pc">'+Perf.view()+'</section>'}
 function performanceExercises(){return '<section id="pc" aria-label="Additional putting exercises">'+Perf.catalogue()+'</section>'}
-function performanceExerciseStats(){return Perf.statsPanel()}
+function performanceExerciseStats(tags,exercise){return Perf.statsPanel(tags,exercise)}
 function performanceUnfinished(){const exercise=Perf.unfinished();return exercise?'<section id="pc" aria-label="Unfinished exercise">'+exercise+'</section>':''}
 document.addEventListener?.('click',e=>{const b=e.target.closest('#pc [data-pa]');if(b)Perf.handle(b.dataset.pa)});

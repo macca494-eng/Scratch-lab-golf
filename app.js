@@ -105,10 +105,30 @@ function practice(){
 let pending=[];
 function prepare(id){pending=id==='full'?drills.map(d=>d.id):id==='short'?['circle','lag','birdie']:[id];setupTags=[];page='setup';detail=null;$('#app main').innerHTML=`<div class="eyebrow">Session setup</div><h1>${id==='full'?'The full putting session':id==='short'?'20-minute essentials':dby(id).name}</h1><div class="grid two"><div class="card"><h2>Practice details</h2>${setupFields(id)}</div><div class="list">${pending.map((x,i)=>{const d=dby(x);return `<div class="card drill"><div class="num">${i+1}</div><div><h3>${d.name}</h3><p class="muted">${x===quick.id?'Choose your distance and putt count':x===challenge.id?'20 putts':(id==='short'?({circle:8,lag:8,birdie:4}[x]):d.mins)+' min'} · ${d.target}</p></div></div>`}).join('')}</div></div>`}
 let setupTags=[];
-function knownTags(){
-  const tags=[...(db.tags??[]),...db.sessions.flatMap(session=>session.settings.tags??[]),...(db.active?.settings.tags??[])];
-  const unique=new Map(tags.map(tag=>[tag.toLowerCase(),tag]));
+function validTags(tags){
+  return Array.isArray(tags)&&tags.every(tag=>typeof tag==='string'&&tag.trim()===tag&&tag.length>0&&tag.length<=60);
+}
+function uniqueTags(tags){
+  const unique=new Map();
+  for(const tag of tags)if(typeof tag==='string'&&tag.trim()&&tag.trim().length<=60&&!unique.has(tag.trim().toLowerCase()))unique.set(tag.trim().toLowerCase(),tag.trim());
   return [...unique.values()].sort((a,b)=>a.localeCompare(b));
+}
+function knownTags(){
+  const exercises=db.exercises;
+  return uniqueTags([...(db.tags??[]),...db.sessions.flatMap(session=>session.settings.tags??[]),
+    ...(db.active?.settings.tags??[]),...(exercises?.active?.tags??[]),...(exercises?.history??[]).flatMap(test=>test.tags??[])]);
+}
+function matchesTags(tags=[],selected=[]){
+  const keys=new Set(tags.map(t=>t.toLowerCase()));
+  return selected.every(t=>keys.has(t.toLowerCase()));
+}
+function tagSetupFields(){
+  return `<fieldset class="setup-field setup-tag-field"><legend>Equipment and conditions tags</legend>
+    <p class="muted">Select your putter, course or practice green. Add a tag once and reuse it in any game.</p>
+    <div id="setup-tags" class="setup-tag-list">${tagChoices()}</div>
+    <label>New tag<input id="new-tag" maxlength="60" placeholder="e.g. Ping Oslo or Garden green" onkeydown="if(event.key==='Enter'){event.preventDefault();addSetupTag()}"></label>
+    <button type="button" class="small" onclick="addSetupTag()">Add tag</button>
+  </fieldset>`;
 }
 
 function setupFields(id){
@@ -117,11 +137,13 @@ function setupFields(id){
     <label>Number of putts<input id="quick-count" type="number" min="1" max="100" step="1" value="15" required></label>
     <label>Surface<select id="surface"><option value="indoor">Indoor / putting mat</option><option value="outdoor">Outdoor green</option></select></label>
     <input id="sessionDate" type="hidden" value="${localDate()}">
+    ${tagSetupFields()}
     </div>${btn('Start putting',"begin('quick')",'primary full')}${btn('Back to drills',"nav('practice')",'ghost full')}`;
   if(id===challenge.id)return `<div class="grid space">
     <label>Date<input id="sessionDate" type="date" value="${localDate()}" required></label>
     <label>Venue <input id="challenge-venue" maxlength="80" placeholder="Optional"></label>
     <label>Notes <textarea id="challenge-notes" maxlength="500" rows="2" placeholder="Optional"></textarea></label>
+    ${tagSetupFields()}
     <label>Surface<select id="surface"><option value="outdoor">Outdoor green</option><option value="indoor">Indoor / putting mat</option></select></label>
     </div>${btn('Start scorecard',"begin('challenge')",'primary full')}${btn('Back to drills',"nav('practice')",'ghost full')}`;
 
@@ -138,35 +160,34 @@ function setupFields(id){
     ${lag?`<label>Lag ladder target radius<select id="radius"><option value="3">3 ft · standard</option><option value="2.5">2.5 ft · tighter target</option></select>
       <small>A miss within this distance earns one point. Use 3 ft for comparable practice levels.</small>
     </label>`:''}
-    <fieldset class="setup-field"><legend>Equipment and conditions tags</legend>
-      <div id="setup-tags">${tagChoices()}</div>
-      <label>New tag<input id="new-tag" maxlength="60" placeholder="e.g. Ping Oslo or Garden green" onkeydown="if(event.key==='Enter'){event.preventDefault();addSetupTag()}"></label>
-      <button type="button" class="small" onclick="addSetupTag()">Add tag</button>
-    </fieldset>
+    ${tagSetupFields()}
   </div>
   ${btn('Begin session',`begin('${id}')`,'primary full')}
   ${btn('Back to drills',"nav('practice')",'ghost full')}`;
 }
 
 function tagChoices(){
-  return [...new Set([...knownTags(),...setupTags])].map(tag=>
-    `<label class="check"><input type="checkbox" ${setupTags.includes(tag)?'checked':''} onchange="toggleSetupTag(this)" value="${esc(tag)}">${esc(tag)}</label>`).join('');
+  const tags=uniqueTags([...knownTags(),...setupTags]);
+  return tags.length?tags.map(tag=>
+    `<label class="check"><input type="checkbox" ${matchesTags(setupTags,[tag])?'checked':''} onchange="toggleSetupTag(this)" value="${esc(tag)}">${esc(tag)}</label>`).join('')
+    :'<small>No saved tags yet.</small>';
 }
-
 function toggleSetupTag(input){
-  setupTags=input.checked?[...setupTags,input.value]:setupTags.filter(tag=>tag!==input.value);
+  setupTags=input.checked?uniqueTags([...setupTags,input.value]):setupTags.filter(tag=>tag.toLowerCase()!==input.value.toLowerCase());
 }
-
 function addSetupTag(){
   const input=$('#new-tag');
-  const name=input.value.trim();
-  if(!name)return;
-  const tag=[...knownTags(),...setupTags].find(item=>item.toLowerCase()===name.toLowerCase())??name;
-  if(!setupTags.includes(tag))setupTags.push(tag);
+  const name=input?.value.trim();
+  if(!name)return true;
+  if(name.length>60){alert('Use no more than 60 characters for a tag.');return false}
+  const existing=knownTags(),tag=existing.find(item=>item.toLowerCase()===name.toLowerCase())??name;
+  const next={...db,tags:uniqueTags([...existing,tag])};
+  if(!save(next))return false;
+  db=next;setupTags=uniqueTags([...setupTags,tag]);
   input.value='';
-  $('#setup-tags').innerHTML=tagChoices();
+  const choices=$('#setup-tags');if(choices)choices.innerHTML=tagChoices();
+  return true;
 }
-
 function begin(mode){
   const dateInput=$('#sessionDate');
   const gateInput=$('#gateDistance');
@@ -174,7 +195,7 @@ function begin(mode){
   const quickDistance=$('#quick-distance'),quickCount=$('#quick-count');
   if(mode===quick.id&&(!quickDistance.reportValidity()||!quickCount.reportValidity()))return;
   if(db.active&&!confirm('Replace the unfinished session? Saved sessions will remain.'))return;
-  if(mode!==challenge.id&&mode!==quick.id)addSetupTag();
+  if(!addSetupTag())return;
   const tags=[...setupTags];
   const settings={surface:$('#surface').value,tags};
   if(mode===quick.id)Object.assign(settings,{quickDistance:Number(quickDistance.value),quickCount:Number(quickCount.value)});
@@ -184,7 +205,7 @@ function begin(mode){
   if(radius)settings.radius=Number(radius.value);
   const active={id:uid(),date:dateInput.value,name:mode==='full'?'45-minute putting plan':mode==='short'?'20-minute essentials':dby(mode).name,
     plan:[...pending],stage:0,attempts:[],completed:[],settings,started:Date.now()};
-  const saved={...db,active,tags:[...new Set([...knownTags(),...tags])]};
+  const saved={...db,active,tags:uniqueTags([...knownTags(),...tags])};
   if(!save(saved))return;
   db=saved;
   page='session';
@@ -497,7 +518,25 @@ function removeAttempt(id,i){if(!confirm('Remove this attempt from the saved ses
 function selected(f=filters){return db.sessions.filter(s=>(!f.from||s.date>=f.from)&&(!f.to||s.date<=f.to)&&(filters.surface==='all'||s.settings.surface===filters.surface))}
 const breakDirections=['Left to right','Right to left','Straight'];
 const missReasons=['Speed','Line','Both','Unsure'];
-const statsFilter={tag:'',drill:'all',distance:'all'};
+const statsFilter={tag:'',tagAlso:'',drill:'all',distance:'all'};
+function activeStatTags(){return [statsFilter.tag,statsFilter.tagAlso].filter(Boolean)}
+function setStatTag(key,value){
+  if(key==='tag'){statsFilter.tag=value;if(!value||value===statsFilter.tagAlso)statsFilter.tagAlso=''}
+  else if(key==='tagAlso')statsFilter.tagAlso=value;
+  statsFilter.distance='all';render();
+}
+function statTagOptions(selected,exclude=''){
+  return knownTags().filter(tag=>tag!==exclude).map(tag=>`<option value="${esc(tag)}" ${tag===selected?'selected':''}>${esc(tag)}</option>`).join('');
+}
+function gateAnalysis(sessions){
+  const attempts=aggregate(sessions,'gate'), groups=new Map();
+  for(const a of attempts){const e=a.settings, key=JSON.stringify([e.surface,e.device??'Device not recorded',e.gate??'Width not recorded',a.distance]);
+    if(!groups.has(key))groups.set(key,{e,d:a.distance,n:0,m:0});const g=groups.get(key);g.n++;if(a.made)g.m++}
+  return `<section class="card section"><h2>Start-line calibration</h2>${attempts.length?[...groups.values()].map(({e,d,n,m})=>
+    `<p>${esc(e.device??'Device not recorded')} · ${esc(e.gate??'Width not recorded')} · ${d} ft · ${e.surface==='indoor'?'Indoor':'Outdoor'}: <strong>${m} / ${n} through · ${pct(m,n)}</strong></p>`).join('')
+    :'<p class="muted">No start-line calibration results match these filters.</p>'}</section>`;
+}
+
 const puttingBands=[
   {label:'Under 4 ft',min:0,max:4},
   {label:'4–6 ft',min:4,max:7},
@@ -590,7 +629,8 @@ function practiceFocus(sessions,{putts,leaves,reasons}){
 }
 
 function stats(){
-  const sessions=db.sessions.filter(session=>!statsFilter.tag||(session.settings.tags??[]).some(tag=>tag.toLowerCase()===statsFilter.tag.toLowerCase()));
+  const tags=activeStatTags(),choice=statsFilter.drill,extra=choice.startsWith('exercise:');
+  const sessions=db.sessions.filter(session=>matchesTags(session.settings.tags??[],tags));
   const band=puttingBands[statsFilter.distance];
   const data=practiceStats(sessions,statsFilter.drill,band);
   const {allPutts,putts,misses,distances,outcomes,buckets,reasons,breaks,leaves}=data;
@@ -605,14 +645,18 @@ function stats(){
   const measuredInside=leaves.filter(attempt=>attempt.leave<=3).length;
   return `<h1 class="tour-page-title">Putting analysis</h1>
     <div class="card filter tour-filters">
-      <label>Equipment or conditions tag<select onchange="statsFilter.tag=this.value;render()">
-        <option value="">All tags</option>${knownTags().map(tag=>`<option value="${esc(tag)}" ${tag===statsFilter.tag?'selected':''}>${esc(tag)}</option>`).join('')}
+      <label>Equipment or conditions tag<select onchange="setStatTag('tag',this.value)">
+        <option value="">All tags</option>${statTagOptions(statsFilter.tag)}
       </select></label>
-      <label>Drill<select onchange="statsFilter.drill=this.value;statsFilter.distance='all';render()"><option value="all">All putting drills</option>
-        ${[...drills,challenge,quick].filter(drill=>drill.id!=='gate').map(drill=>`<option value="${drill.id}" ${drill.id===statsFilter.drill?'selected':''}>${drill.name}</option>`).join('')}
+      ${statsFilter.tag?`<label>Also match (optional)<select onchange="setStatTag('tagAlso',this.value)">
+        <option value="">Any other tag</option>${statTagOptions(statsFilter.tagAlso,statsFilter.tag)}
+      </select></label>`:''}
+      <label>Drill or game<select onchange="statsFilter.drill=this.value;statsFilter.distance='all';render()"><option value="all">All exercises</option>
+        ${[...drills,challenge,quick].map(drill=>`<option value="${drill.id}" ${drill.id===choice?'selected':''}>${drill.name}</option>`).join('')}
+        ${Perf.statsOptions(choice)}
       </select></label>
     </div>
-    ${!allPutts.length?'<div class="card empty">No saved putts match these filters.</div>':`
+    ${(choice==='gate'||extra)?'':!allPutts.length?'<div class="card empty">No saved putting results match these filters.</div>':`
       <section class="card tour-analysis">
         <h2>Make rate by distance</h2>
         <p class="muted">${allPutts.length} practice putts. Select a distance range to break down its misses.</p>
@@ -648,7 +692,8 @@ function stats(){
             ${focus.drill?btn('Set up '+dby(focus.drill).name,`prepare('${focus.drill}')`,'primary tour-action'):''}</section>
         </div>`}
     `}
-    ${performanceExerciseStats()}`;
+    ${(choice==='gate'||choice==='all'&&sessions.some(session=>session.attempts.some(a=>a.drill==='gate')))?gateAnalysis(sessions):''}
+    ${choice==='all'||extra?performanceExerciseStats(tags,extra?choice.slice(9):null):''}`;
 }
 
 function aggregate(ss,id){return ss.flatMap(s=>s.attempts.filter(a=>(id==='all'||a.drill===id)).map(a=>({...a,settings:s.settings,date:s.date}))) }
@@ -753,7 +798,6 @@ function readBackup(text){
   }
   const hasIdentity=record=>typeof record?.id==='string'&&/^[\w-]+$/.test(record.id)
     &&typeof record.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(record.date);
-  const validTags=tags=>Array.isArray(tags)&&tags.every(tag=>typeof tag==='string'&&tag.trim()===tag&&tag.length>0&&tag.length<=60);
   if(backup.tags!=null&&!validTags(backup.tags))throw Error('Invalid equipment or conditions tags.');
   const optionalNumber=value=>value==null||Number.isFinite(value);
   const validChallenge=session=>{
@@ -811,7 +855,7 @@ async function restoreData(input){
   db=backup;
   Perf.attach(db.exercises);
   puttEntry={};
-  statsFilter.tag='';
+  statsFilter.tag='';statsFilter.tagAlso='';
   nav('home');
   toast('Backup restored');
 }
