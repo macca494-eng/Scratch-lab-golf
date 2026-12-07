@@ -37,8 +37,12 @@
 
 #pc .pc-play-head h1 { margin: 0 0 6px; }
 #pc .pc-play-head p { margin: 0 0 10px; }
-#pc .pc-live { margin: 4px 0 8px; }
-#pc .pc-live > summary { min-height: 36px; cursor: pointer; }
+#pc .pc-live { margin: 2px 0 10px; }
+#pc .pc-live h2 { font-size: 1rem; margin: 0 0 5px; }
+#pc .pc-live .pc-metrics { gap: 6px; margin: 0 0 6px; }
+#pc .pc-live .pc-metrics .card { padding: 7px; }
+#pc .pc-live .pc-metrics .metric { font-size: clamp(18px, 4.7vw, 24px); line-height: 1.18; }
+#pc .pc-live .pc-results p { margin: 4px 0; font-size: .85rem; line-height: 1.3; }
 #pc .pc-thumb-controls #pc-error:empty { display: none; }
 #pc .pc-play-utilities { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 0; }
 #pc .pc-play-utilities button,#pc .pc-gate button,#pc .pc-quick button { min-height: 48px; }

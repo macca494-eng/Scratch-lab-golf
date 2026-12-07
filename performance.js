@@ -192,7 +192,7 @@ const Perf=(()=>{
     '<h3>'+stage+'</h3><div class="pc-actions pc-quick">'+action('Holed','holed','primary')+action('Missed','miss')+'</div>'+
       '<details class="pc-direction-detail"><summary>Log a miss direction</summary><div class="pc-tap-grid">'+directions.map(id=>action(labelFor(id),'miss:'+id)).join('')+'</div></details>';
    return '<div class="pc-play-screen">'+head+'<div class="pc-play-head"><h1>'+m.name+'</h1><p class="muted">'+(m.puttout?'Hole ':'Putt ')+progress+' of '+s.targets.length+(gate?' · Block '+Math.ceil(progress/10)+' of 3 · Gate setting '+s.setting:'')+'</p>'+an+'</div>'+
-   '<details class="pc-live"><summary>Live results</summary>'+summary(s,true)+'</details>'+
+   '<section class="pc-live" aria-labelledby="pc-live-title"><h2 id="pc-live-title">Live results</h2>'+summary(s,true)+'</section>'+
    '<div class="card pc-play pc-thumb-controls">'+chooser+'<p id="pc-error" role="alert">'+error+'</p>'+
    '<div class="pc-actions pc-play-utilities">'+action('Undo last putt','undo','ghost')+' '+action('Pause','pause','ghost')+'</div></div></div>';
   }

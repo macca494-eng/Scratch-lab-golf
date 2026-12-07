@@ -400,7 +400,7 @@ main > h1, .tour-page-title { font-size: clamp(36px, 7vw, 60px); line-height: .9
 .recent-results { margin: 8px 0; list-style: none; padding: 0; }
 .recent-results li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; gap: 10px; border-bottom: 1px solid var(--line); }
 .recent-results li strong { white-space: nowrap; }
-.legacy-live summary { min-height: 44px; cursor: pointer; }
+.legacy-live h3 { margin-top: 0; }
 @media (max-width: 640px) {
   .nav button { flex: 1; min-height: 44px; }
   .shell:has(.setup-launch,.legacy-play,.pc-play-screen) .nav { display: none; }
