@@ -102,8 +102,32 @@ function practice(){
         ${btn('Essentials · 20 min',"prepare('short')",'tour-card-action')}</article>
     </div>`}`;
 }
+// Example layouts are illustrative; the game supplies the actual distance and targets.
+const drillArtwork={
+  gate:['start-line-calibration','Set a straight 5–6 ft putt with your chosen start-line aid. The two tees represent the gate; count passes, not makes.'],
+  circle:['pressure-circle','Move around one hole, varying the break and slope. Hit six putts each from 4, 5 and 6 ft.'],
+  break:['breaking-putts','Set up a 6 ft putt on each of three slopes: about 1%, 2%, and 2–3%. Feel each slope, check it with a digital level, then hit four putts per slope.'],
+  birdie:['birdie-conversion','Play three putts each from 15, 17, 19, 21 and 23 ft across three areas. A miss inside or on the 2 ft target earns one point.'],
+  lag:['lag-ladder','Putt four times each from 30, 40 and 50 ft. The image shows the standard 3 ft target; use the smaller 2.5 ft radius if selected.'],
+  finish:['pressure-finish','Move around the hole at 5 ft. Make five in a row; any miss resets the streak.'],
+  challenge:['100-ft-challenge','At each of five hole locations, play one putt from 5, 10, 15 and 20 ft. Only holed putts add footage.'],
+  quick:['quick-practice','Choose one distance and a putt count. The image shows a single ball and target cup.']
+};
+const gameArtwork={
+  round:['round-18','The marked starts are examples. Use the distance (3–60 ft) and line shown for each hole, move your one ball, and putt out.'],
+  zone:['scoring-zone','Set up from 4, 5 and 6 ft around a hole and vary the line. Hit ten putts at each distance, one attempt per start.'],
+  footage:['footage-100','The marked starts are examples. Use each distance the app gives you, from 4–25 ft. Only holed putts count toward 100 ft.'],
+  defence:['3-putt-defence','The picture shows a 40 ft example with a 4 ft leave target. At each start (25–60 ft), aim to leave within 10% of that distance and hole the next putt for the bonus.'],
+  pressure:['pressure-9','The image shows the final 6 ft putt to win. For the other eight holes, use the distance and scenario shown in the app and putt out.'],
+  gate:['6ft-start-line','Measure 6 ft from the ball to the hole on a straight line. The two posts represent the WhyGolf gate. Choose setting 1–4 and leave the gate in place for all 30 putts. Record left, through or right.']
+};
+function setupArtwork(id,group=drillArtwork){
+  const entry=group[id];if(!entry)return '';
+  const [file,caption]=entry;
+  return `<figure class="setup-artwork"><img src="./artwork/${file}.webp" width="756" height="500" alt="" decoding="async"><figcaption>${caption}</figcaption></figure>`;
+}
 let pending=[];
-function prepare(id){pending=id==='full'?drills.map(d=>d.id):id==='short'?['circle','lag','birdie']:[id];setupTags=[];page='setup';detail=null;$('#app main').innerHTML=`<div class="eyebrow">Session setup</div><h1>${id==='full'?'The full putting session':id==='short'?'20-minute essentials':dby(id).name}</h1><div class="grid two"><div class="card"><h2>Practice details</h2>${setupFields(id)}</div><div class="list">${pending.map((x,i)=>{const d=dby(x);return `<div class="card drill"><div class="num">${i+1}</div><div><h3>${d.name}</h3><p class="muted">${x===quick.id?'Choose your distance and putt count':x===challenge.id?'20 putts':(id==='short'?({circle:8,lag:8,birdie:4}[x]):d.mins)+' min'} · ${d.target}</p></div></div>`}).join('')}</div></div>`}
+function prepare(id){pending=id==='full'?drills.map(d=>d.id):id==='short'?['circle','lag','birdie']:[id];setupTags=[];page='setup';detail=null;$('#app main').innerHTML=`<div class="eyebrow">Session setup</div><h1>${id==='full'?'The full putting session':id==='short'?'20-minute essentials':dby(id).name}</h1>${setupArtwork(id)}<div class="grid two"><div class="card"><h2>Practice details</h2>${setupFields(id)}</div><div class="list">${pending.map((x,i)=>{const d=dby(x);return `<div class="card drill"><div class="num">${i+1}</div><div><h3>${d.name}</h3><p class="muted">${x===quick.id?'Choose your distance and putt count':x===challenge.id?'20 putts':(id==='short'?({circle:8,lag:8,birdie:4}[x]):d.mins)+' min'} · ${d.target}</p></div></div>`}).join('')}</div></div>`}
 let setupTags=[];
 function validTags(tags){
   return Array.isArray(tags)&&tags.every(tag=>typeof tag==='string'&&tag.trim()===tag&&tag.length>0&&tag.length<=60);

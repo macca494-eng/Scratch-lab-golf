@@ -2,9 +2,23 @@
 
 const scope=new URL(self.registration.scope);
 const prefix='scratchlab-shell:'+scope.pathname+':';
-const cacheName=prefix+'v8-shared-exercise-tags';
+const cacheName=prefix+'v9-putting-setup-artwork';
 const home=new URL('./index.html',scope).href;
-const assets=['./index.html','./app.js','./performance.js','./style.css','./performance.css','./manifest.webmanifest','./icon.svg','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./tour-putting.jpg']
+const assets=['./index.html','./app.js','./performance.js','./style.css','./performance.css','./manifest.webmanifest','./icon.svg','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./tour-putting.jpg',
+    './artwork/100-ft-challenge.webp',
+    './artwork/3-putt-defence.webp',
+    './artwork/6ft-start-line.webp',
+    './artwork/birdie-conversion.webp',
+    './artwork/breaking-putts.webp',
+    './artwork/footage-100.webp',
+    './artwork/lag-ladder.webp',
+    './artwork/pressure-9.webp',
+    './artwork/pressure-circle.webp',
+    './artwork/pressure-finish.webp',
+    './artwork/quick-practice.webp',
+    './artwork/round-18.webp',
+    './artwork/scoring-zone.webp',
+    './artwork/start-line-calibration.webp']
   .map(path=>new URL(path,scope).href);
 
 self.addEventListener('install',event=>{

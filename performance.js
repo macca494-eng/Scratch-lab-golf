@@ -196,7 +196,7 @@ const Perf=(()=>{
    '<div class="pc-actions">'+action('Undo last putt','undo','ghost')+' '+action('Pause','pause','ghost')+'</div>'+summary(s,true);
   }
 
-  if(sel&&modes[sel]){let m=modes[sel];return head+'<h1>'+m.name+'</h1><p class="muted">'+m.tag+'</p><p>'+m.description+'</p>'+
+  if(sel&&modes[sel]){let m=modes[sel];return head+'<h1>'+m.name+'</h1><p class="muted">'+m.tag+'</p>'+setupArtwork(sel,gameArtwork)+'<p>'+m.description+'</p>'+
    (sel==='gate'?'<h3 id="pc-gate-settings">WhyGolf gate setting</h3><div class="pc-gate-settings" role="group" aria-labelledby="pc-gate-settings">'+
     [1,2,3,4].map(n=>action(n,'setting:'+n,gateChoice===n?'primary':'',' aria-pressed="'+(gateChoice===n)+'"')).join('')+'</div>':'')+
 
