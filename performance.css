@@ -34,3 +34,23 @@
  #pc .pc-play{padding:14px}
  #pc .pc-leave-grid button,#pc .pc-tap-grid button{font-size:14px}
 }
+
+#pc .pc-play-head h1 { margin: 0 0 6px; }
+#pc .pc-play-head p { margin: 0 0 10px; }
+#pc .pc-live { margin: 4px 0 8px; }
+#pc .pc-live > summary { min-height: 36px; cursor: pointer; }
+#pc .pc-thumb-controls #pc-error:empty { display: none; }
+#pc .pc-play-utilities { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 0; }
+#pc .pc-play-utilities button,#pc .pc-gate button,#pc .pc-quick button { min-height: 48px; }
+#pc .pc-leave-grid > :first-child { grid-column: auto; }
+@media (max-width: 640px) {
+  #pc .pc-play-screen { display: flex; flex-direction: column; min-height: calc(100svh - 90px - env(safe-area-inset-bottom, 0px)); }
+  #pc .pc-play-head h1 { font-size: clamp(26px, 8vw, 44px); }
+  #pc .pc-thumb-controls { margin-top: auto; }
+  #pc .pc-gate { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #pc .pc-quick { display: grid; grid-template-columns: 1fr 1fr; }
+  #pc .pc-gate button { padding-inline: 4px; }
+}
+#pc .pc-setup-launch { flex-wrap: wrap; }
+#pc .pc-setup-launch p { flex: 0 0 100%; margin: 0; }
+#pc .pc-leave-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
