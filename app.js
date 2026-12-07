@@ -217,7 +217,7 @@ function setupArtwork(id,group=drillArtwork){
   return `<figure class="setup-artwork"><img src="./artwork/${file}.webp" width="756" height="500" alt="" decoding="async"><figcaption>${caption}</figcaption></figure>`;
 }
 let pending=[];
-function prepare(id){pending=id==='full'?drills.map(d=>d.id):id==='short'?['circle','lag','birdie']:[id];setupTags=[];page='setup';detail=null;$('#app main').innerHTML=`<div class="eyebrow">Session setup</div><h1>${id==='full'?'The full putting session':id==='short'?'20-minute essentials':setupName(id)}</h1>${pairedSetup(id)}${id==='circle'?'<p class="muted">18 putts · Six each at 4, 5 and 6 ft; vary the break.</p>':id==='gate'?'<p class="muted">12 putts · Original calibration format.</p>':id==='challenge'?'<p class="muted">Fixed · 5, 10, 15 and 20 ft at five locations.</p>':''}${setupArtwork(id)}<div class="grid two"><div class="card"><h2>Practice details</h2>${setupFields(id)}</div><div class="list">${pending.map((x,i)=>{const d=dby(x);return `<div class="card drill"><div class="num">${i+1}</div><div><h3>${d.name}</h3><p class="muted">${x===quick.id?'Choose your distance and putt count':x===challenge.id?'20 putts':(id==='short'?({circle:8,lag:8,birdie:4}[x]):d.mins)+' min'} · ${d.target}</p></div></div>`}).join('')}</div></div>`;window.scrollTo(0,0);}
+function prepare(id){pending=id==='full'?drills.map(d=>d.id):id==='short'?['circle','lag','birdie']:[id];setupTags=[];page='setup';detail=null;$('#app main').innerHTML=`<div class="eyebrow">Session setup</div><h1>${id==='full'?'The full putting session':id==='short'?'20-minute essentials':setupName(id)}</h1>${pairedSetup(id)}${id==='circle'?'<p class="muted">18 putts · Six each at 4, 5 and 6 ft; vary the break.</p>':id==='gate'?'<p class="muted">12 putts · Original calibration format.</p>':id==='challenge'?'<p class="muted">Fixed · 5, 10, 15 and 20 ft at five locations.</p>':''}${setupArtwork(id)}${skillSetupNote(pending)}<div class="grid two"><div class="card"><h2>Practice details</h2>${setupFields(id)}</div><div class="list">${pending.map((x,i)=>{const d=dby(x);return `<div class="card drill"><div class="num">${i+1}</div><div><h3>${d.name}</h3><p class="muted">${x===quick.id?'Choose your distance and putt count':x===challenge.id?'20 putts':(id==='short'?({circle:8,lag:8,birdie:4}[x]):d.mins)+' min'} · ${d.target}</p></div></div>`}).join('')}</div></div>`;window.scrollTo(0,0);}
 let setupTags=[];
 function validTags(tags){
   return Array.isArray(tags)&&tags.every(tag=>typeof tag==='string'&&tag.trim()===tag&&tag.length>0&&tag.length<=60);
@@ -645,7 +645,7 @@ function correctedAttempt(attempt,outcome,leave,quality){
   return {...attempt,made,direction,result:made?'made':pace||drill.id===challenge.id?'miss':direction,
     leave:made?0:pace?leave:null,quality:drill.kind==='break'?quality:attempt.quality};
 }
-function summaryView(s){return `<div class="eyebrow">Session review · ${date(s.date)}</div><h1>${s.plan?.includes(challenge.id)?challenge.name:"Every putt tells you something."}</h1><p class="muted">${esc(s.name)} · ${s.attempts.length} attempts · ${s.settings.surface} · ${esc(s.settings.conditions)}</p>${s.settings.tags?.length?`<p class="muted">Tags · ${s.settings.tags.map(esc).join(", ")}</p>`:""}<div class="grid ${s.plan?.includes(challenge.id)?'':'two'}">${s.plan?.includes(challenge.id)?challengeCard(s):[...new Set(s.attempts.map(x=>x.drill))].map(id=>reviewDrill(id,s)).join('')}</div>${reviewRetest(s)}<div class="section">${nextPracticeCard(db.sessions,false)}</div><div class="row section">${btn('Review progress',"nav('progress')",'primary')}${btn('Skill levels',"nav('shields')")}${btn('Back home',"nav('home')",'ghost')}</div><details id="attempt-review" class="card section"><summary>Review and correct attempts</summary><div class="table-wrap"><table><thead><tr><th>Drill</th><th>Distance</th><th>Result</th><th>Action</th></tr></thead><tbody>${s.attempts.map((a,i)=>`<tr><td>${dby(a.drill).name}</td><td>${a.distance} ft</td><td>${a.made?(a.drill==='gate'?'Pass':'Holed'):esc(a.direction||a.result)}${a.leave!=null?' · '+a.leave+' ft':''}</td><td class="attempt-actions"><button id="edit-attempt-${i}" class="small" onclick="editAttempt(${i})">Edit</button>${btn('Remove',`removeAttempt('${s.id}',${i})`,'small ghost')}</td></tr>`).join('')}</tbody></table></div></details><dialog id="attempt-editor" class="attempt-editor" aria-labelledby="attempt-editor-title"></dialog>`}
+function summaryView(s){return `<div class="eyebrow">Session review · ${date(s.date)}</div><h1>${s.plan?.includes(challenge.id)?challenge.name:"Every putt tells you something."}</h1><p class="muted">${esc(s.name)} · ${s.attempts.length} attempts · ${s.settings.surface} · ${esc(s.settings.conditions)}</p>${s.settings.tags?.length?`<p class="muted">Tags · ${s.settings.tags.map(esc).join(", ")}</p>`:""}<div class="grid ${s.plan?.includes(challenge.id)?'':'two'}">${s.plan?.includes(challenge.id)?challengeCard(s):[...new Set(s.attempts.map(x=>x.drill))].map(id=>reviewDrill(id,s)).join('')}</div>${skillResultNote(s,false)}${reviewRetest(s)}<div class="section">${nextPracticeCard(db.sessions,false)}</div><div class="row section">${btn('Review progress',"nav('progress')",'primary')}${btn('Skill levels',"nav('shields')")}${btn('Back home',"nav('home')",'ghost')}</div><details id="attempt-review" class="card section"><summary>Review and correct attempts</summary><div class="table-wrap"><table><thead><tr><th>Drill</th><th>Distance</th><th>Result</th><th>Action</th></tr></thead><tbody>${s.attempts.map((a,i)=>`<tr><td>${dby(a.drill).name}</td><td>${a.distance} ft</td><td>${a.made?(a.drill==='gate'?'Pass':'Holed'):esc(a.direction||a.result)}${a.leave!=null?' · '+a.leave+' ft':''}</td><td class="attempt-actions"><button id="edit-attempt-${i}" class="small" onclick="editAttempt(${i})">Edit</button>${btn('Remove',`removeAttempt('${s.id}',${i})`,'small ghost')}</td></tr>`).join('')}</tbody></table></div></details><dialog id="attempt-editor" class="attempt-editor" aria-labelledby="attempt-editor-title"></dialog>`}
 function removeAttempt(id,i){if(!confirm('Remove this attempt from the saved session?'))return;const s=db.sessions.find(x=>x.id===id);s.attempts.splice(i,1);save();render()}
 function selected(f=filters){return db.sessions.filter(s=>(!f.from||s.date>=f.from)&&(!f.to||s.date<=f.to)&&(filters.surface==='all'||s.settings.surface===filters.surface))}
 const breakDirections=['Left to right','Right to left','Straight'];
@@ -898,7 +898,139 @@ function levelInfo(id,sessions=db.sessions,gateSettings){
   const value=id==='finish'?(recent.length?recent.reduce((total,score)=>total+score,0)/recent.length:null):metric(aggregate(ss,id),id);
   return {ss,value,tiers,level,earned,nextLevel,next,qualifying};
 }
-function shields(){return '<div class="eyebrow">Level up your putting</div><h1 class="tour-page-title">Levels</h1><p class="muted">Your first complete test gives a provisional estimate. Earn a practice level when three of your latest four comparable tests meet its threshold.</p><div class="grid three">'+drills.map(d=>levelCard(d)).join('')+'</div><div class="card section"><h2>On-course short putting · Levels 1–10</h2>'+courseLevels()+'<p class="source muted section">Levels 1–10 use thresholds of 50%, 55%, 58%, 60%, 63%, 66%, 69%, 72%, 75% and 78%. These are app milestones, not official handicap bands. A confirmed level requires 100 attempts across at least 5 newly recorded rounds in the last 90 days. The combined 4–6 ft distance mix affects comparison.</p></div><div class="notice section">Earned practice levels stay with you as form changes. Recent form tracks your latest comparable tests. Practice levels are drill achievements; on-course levels use round data. Indoor and outdoor practice are kept separate.</div>';}
+const skillBands={
+  short:{name:'Short Putting',range:[4,6],minimum:4,measure:'holed from 4–6 ft',tiers:levelThresholds.circle,
+    formats:{circle:'Scoring Zone · 18',zone:'Scoring Zone · 30',round:'Round 18',pressure:'Pressure 9'}},
+  mid:{name:'Mid-range Conversion',range:[12,24],minimum:4,measure:'holed from 12–24 ft',tiers:[10,15,20,25,30,35,40,45,50,55],
+    formats:{birdie:'Birdie Conversion',challenge:'100 ft Challenge · Fixed',footage:'100 ft Challenge · Random',round:'Round 18'}},
+  lag:{name:'Lag Putting',range:[25,60],minimum:4,measure:'within 10% of the starting distance on 25–60 ft first putts',tiers:levelThresholds.lag,
+    formats:{lag:'Lag Ladder',defence:'3-Putt Defence',round:'Round 18'}}
+};
+const classicSkillFormats=new Set(['circle','birdie','challenge','lag']);
+const surfaceNames={indoor:'Indoor / mat',outdoor:'Outdoor green',unknown:'Surface not recorded'};
+function skillSurfaceKey(value){return value==='indoor'||value==='outdoor'?value:'unknown'}
+function levelSkills(formats){
+  const ids=Array.isArray(formats)?formats:[formats];
+  return Object.entries(skillBands).filter(([,band])=>ids.some(id=>Object.hasOwn(band.formats,id)));
+}
+function skillSetupNote(formats){
+  const names=levelSkills(formats).map(([,band])=>band.name);
+  return names.length?`<p class="muted skill-credit"><strong>Counts towards:</strong> ${names.join(' · ')}</p>`:'';
+}
+function skillEvidenceFor(s,exercise){
+  if(!s||!Array.isArray(s.attempts))return [];
+  const attempts=s.attempts,seen=new Set();
+  const formats=exercise?[s.id]:[...new Set(attempts.map(a=>a.drill))].filter(id=>classicSkillFormats.has(id));
+  return formats.flatMap(id=>{
+    let first;
+    if(exercise){
+      if(!Array.isArray(s.targets)||!Number.isFinite(s.ended))return [];
+      first=attempts.filter(a=>{
+        if(seen.has(a.i))return false;seen.add(a.i);return true;
+      }).map(a=>({d:a.d,made:a.result==='holed',leave:a.leave}));
+      if(first.length!==s.targets.length)return [];
+    }else{
+      const played=attempts.filter(a=>a.drill===id);
+      if(played.length<dby(id).n)return [];
+      first=played.map(a=>({d:a.distance,made:a.made===true,leave:a.leave}));
+    }
+    return levelSkills(id).flatMap(([skill,band])=>{
+      const [low,high]=band.range;
+      const valid=first.filter(a=>Number.isFinite(a.d)&&a.d>=low&&a.d<=high&&(skill!=='lag'||a.made||Number.isFinite(a.leave)&&a.leave>0));
+      if(valid.length<band.minimum)return [];
+      const hits=valid.filter(a=>a.made||skill==='lag'&&a.leave<=a.d*.1).length;
+      const at=Number.isFinite(s.ended)?s.ended:Date.parse(s.date);
+      if(!Number.isFinite(at))return [];
+      return [{skill,format:id,label:band.formats[id],surface:skillSurfaceKey(exercise?s.surface:s.settings?.surface),
+        id:(exercise?'exercise:':'practice:')+(exercise?s.sessionId:s.id),at,hits,total:valid.length,score:hits*100/valid.length}];
+    });
+  });
+}
+function skillHistory(database=db){
+  return [...database.sessions.flatMap(s=>skillEvidenceFor(s,false)),...(database.exercises?.history??[]).flatMap(s=>skillEvidenceFor(s,true))].sort((a,b)=>a.at-b.at);
+}
+function skillStanding(skill,surface,history){
+  const band=skillBands[skill],dedup=new Map();
+  for(const row of history)if(row.skill===skill&&row.surface===surface){
+    // At most one test per saved session. Combine eligible evidence if a future plan covers a skill twice.
+    const previous=dedup.get(row.id);
+    if(!previous){dedup.set(row.id,row);continue;}
+    const hits=previous.hits+row.hits,total=previous.total+row.total;
+    dedup.set(row.id,{...row,label:previous.label+' + '+row.label,hits,total,score:100*hits/total});
+  }
+  const tests=[...dedup.values()];
+  let proven=-Infinity;
+  for(let i=2;i<tests.length;i++){
+    const scores=tests.slice(Math.max(0,i-3),i+1).map(t=>t.score).sort((a,b)=>b-a);
+    proven=Math.max(proven,scores[2]);
+  }
+  const earned=band.tiers.filter(n=>proven>=n).length;
+  const latest=tests.at(-1);
+  const provisional=latest?band.tiers.filter(n=>latest.score>=n).length:0;
+  const nextLevel=earned?earned+1:Math.max(1,provisional);
+  const threshold=band.tiers[nextLevel-1],recent=tests.slice(-4);
+  return {earned,provisional,nextLevel,threshold,recent,latest,qualifying:recent.filter(r=>r.score>=threshold).length};
+}
+let selectedSkillSurface=null;
+function setSkillSurface(surface){
+  if(Object.hasOwn(surfaceNames,surface))selectedSkillSurface=surface;
+  render();
+}
+function skillResultNote(s,exercise){
+  const evidence=skillEvidenceFor(s,exercise);
+  if(!evidence.length)return '';
+  return `<section class="card section skill-result-note"><h2>Skill level progress</h2><p class="muted">${surfaceNames[evidence[0].surface]}</p>
+    <ul>${evidence.map(row=>`<li><strong>${skillBands[row.skill].name}</strong> · ${row.hits}/${row.total} qualifying putts (${pct(row.hits,row.total)})</li>`).join('')}</ul>
+    ${btn('See Levels',"nav('shields')",'small')}</section>`;
+}
+function skillCard(id,surface,history){
+  const band=skillBands[id],result=skillStanding(id,surface,history),level=result.earned||result.provisional;
+  const active=Perf.activeId();
+  return `<article class="card level-card tour-level skill-level" data-skill="${id}">
+    <span class="eyebrow">Practice skill</span><h2>${band.name}</h2>
+    <div class="level-number ${result.latest&&!result.earned?'provisional-level':''}">Level ${level||'—'}</div>
+    <div class="progress"><span style="width:${result.earned*10}%"></span></div>
+    <p>${result.earned?'Earned level':result.latest?(level?'Provisional estimate':'Provisional · below Level 1'):'Complete your first qualifying test'}</p>
+    <p class="muted skill-measure">${id==='lag'?'First putts from 25–60 ft finished within 10% of starting distance.':'First putts '+band.measure+'.'}</p>
+    ${result.earned===10?'<p class="accent">Top practice level earned</p>':`<div class="tour-level-target">
+      <span class="eyebrow">Next target</span><strong>Level ${result.nextLevel} · ${result.qualifying} of 3 qualifying tests</strong>
+      <span class="tour-level-steps" aria-hidden="true">${[1,2,3].map(step=>`<i class="${step<=result.qualifying?'is-earned':''}"></i>`).join('')}</span>
+      <small>Each test needs ${result.threshold}% ${band.measure}.</small>
+    </div>`}
+    ${result.recent.length?`<details class="skill-recent"><summary>Latest ${result.recent.length} ${result.recent.length===1?'test':'tests'}</summary>
+      <ul>${result.recent.slice().reverse().map(r=>`<li><span>${r.label} · ${date(r.at)}</span><strong>${r.hits}/${r.total} · ${pct(r.hits,r.total)}</strong></li>`).join('')}</ul></details>`:''}
+    <div class="skill-train"><h3>Games that count</h3>
+      ${Object.entries(band.formats).map(([format,label])=>!classicSkillFormats.has(format)&&active&&active!==format?`<button type="button" class="small" disabled>${label}</button>`:btn(label,active===format?"Perf.handle('resume')":`trainSkillFormat('${format}','${surface}')`,'small')).join('')}
+    </div>
+  </article>`;
+}
+function trainSkillFormat(format,surface){
+  if(!levelSkills(format).length)return;
+  if(classicSkillFormats.has(format)){
+    prepare(format);
+    const control=$('#surface');
+    if(control&&surface!=='unknown')control.value=surface;
+  }else{
+    Perf.handle('open:'+format);
+    if(surface!=='unknown')Perf.handle('surface:'+surface);
+  }
+}
+function shields(){
+  const history=skillHistory(),surface=selectedSkillSurface??history.at(-1)?.surface??'outdoor';
+  return `<div class="eyebrow">Level up your putting</div><h1 class="tour-page-title">Levels</h1>
+    <p class="muted">Different games can build the same skill. Get a provisional level from one complete test, then confirm it by meeting the target in three of your latest four tests. Each test needs at least four relevant first putts.</p>
+    <label class="skill-surface-filter">Compare by surface<select onchange="setSkillSurface(this.value)">
+       ${Object.entries(surfaceNames).map(([value,label])=>`<option value="${value}" ${value===surface?'selected':''}>${label}</option>`).join('')}
+    </select></label>
+    <div class="grid three">${Object.keys(skillBands).map(id=>skillCard(id,surface,history)).join('')}</div>
+    <p class="muted section">These are Scratch Lab practice milestones, not handicap ratings. Your earned levels stay visible when your recent form changes.</p>
+    <h2 class="section">Individual skills</h2><div class="grid three">${drills.filter(d=>!['circle','birdie','lag'].includes(d.id)).map(levelCard).join('')}</div>
+    <details class="card section"><summary>Original drill levels and on-course record</summary>
+      <p class="muted">Your original drill achievements are kept here. They use their original scoring and are separate from the new shared skill levels.</p>
+      <div class="grid three">${drills.filter(d=>['circle','birdie','lag'].includes(d.id)).map(levelCard).join('')}</div>
+      ${db.rounds.length?`<div class="section"><h3>On-course short putting · prior rounds</h3>${courseLevels()}</div>`:''}
+    </details>`;
+}
 function levelCard(drill){
   const result=levelInfo(drill.id);
   const provisional=result.level&&!result.earned;

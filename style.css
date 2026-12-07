@@ -453,3 +453,20 @@ main > h1, .tour-page-title { font-size: clamp(36px, 7vw, 60px); line-height: .9
   .tour-filters { grid-template-columns: minmax(0, 1fr); }
   .tour-filters select { min-height: 44px; font-size: 16px; }
 }
+
+/* Skill levels use comparable evidence across games; keep labels readable on narrow screens. */
+.skill-surface-filter { max-width: 330px; margin: 0 0 16px; }
+.skill-surface-filter select { min-width: 0; width: 100%; min-height: 44px; }
+.skill-credit { margin: 8px 0 14px; }
+.skill-credit strong { color: var(--lime); }
+.skill-level h2 { margin: 6px 0; }
+.skill-level .level-number { margin: 0 0 8px; }
+.skill-measure { margin-bottom: 12px; }
+.skill-train { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+.skill-train h3 { width: 100%; font-size: .95rem; margin-bottom: 2px; }
+.skill-train button { min-height: 44px; text-align: left; }
+.skill-recent { margin-top: 12px; }
+.skill-recent summary { cursor: pointer; }
+.skill-recent ul,.skill-result-note ul { list-style: none; padding: 0; margin: 6px 0 12px; }
+.skill-recent li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px; padding: 5px 0; }
+.skill-result-note li { padding: 4px 0; }
