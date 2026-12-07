@@ -441,3 +441,15 @@ main > h1, .tour-page-title { font-size: clamp(36px, 7vw, 60px); line-height: .9
   .practice-icon { width: 32px; height: 32px; flex-basis: 32px; }
   .practice-icon svg { width: 22px; height: 22px; }
 }
+
+/* Native selects must not use the longest option to size the Stats card. */
+.tour-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+}
+.tour-filters > label { min-width: 0; overflow-wrap: anywhere; }
+.tour-filters select { width: 100%; min-width: 0; max-width: 100%; }
+@media (max-width: 480px) {
+  .tour-filters { grid-template-columns: minmax(0, 1fr); }
+  .tour-filters select { min-height: 44px; font-size: 16px; }
+}
