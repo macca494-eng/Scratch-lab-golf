@@ -134,6 +134,24 @@ function openPractice(key){
   if(format.startsWith('exercise:')){Perf.handle('open:'+format.slice(9));return;}
   prepare(format);
 }
+// Small putting diagrams for the eleven catalogue entries; the text names the game.
+const practiceIconPaths={
+  'start-line':'<path d="M3 8v8M21 8v8M3 12h6m6 0h6"/><circle cx="12" cy="12" r="2.15" fill="currentColor" stroke="none"/>',
+  'scoring-zone':'<ellipse cx="12" cy="9" rx="4.25" ry="2"/><circle cx="5" cy="15" r="1.4"/><circle cx="12" cy="19" r="1.4"/><circle cx="19" cy="15" r="1.4"/>',
+  break:'<ellipse cx="19" cy="5.5" rx="3.2" ry="1.65"/><path d="M6.3 18c5.4.1 9.5-2.7 11.3-8" stroke-dasharray="1 3"/><circle cx="4" cy="18" r="1.65"/>',
+  birdie:'<path d="M15 18V5l5.5 2.7L15 10M12.5 18h5M7 15h1m2.5 1.3h1M8 5v5M5.5 7.5h5"/><circle cx="4.5" cy="17.5" r="1.55"/>',
+  lag:'<path d="M8.5 6h7M6 12h12M3.5 18h17"/>',
+  'exercise:defence':'<ellipse cx="12" cy="12" rx="9" ry="4.6"/><ellipse cx="12" cy="12" rx="4.25" ry="2.2"/><circle cx="17.2" cy="13.2" r="1.1" fill="currentColor" stroke="none"/>',
+  finish:'<path d="M4.6 21 9 3.5m-.4 1.5c4.5-2 6.3 3 12 1l-2 8c-5.7 2-7.4-3-12-1m6-8.5-.9 4.1m4.3.9-1 4.1M8 9c4.6-2 6.3 3 12 1"/>',
+  '100-ft':'<path d="M2.5 15h14M3 12v6m4.5-5v4m4.5-5v6m4.5-5v4"/><circle cx="20" cy="15" r="1.75" fill="currentColor" stroke="none"/>',
+  'exercise:round':'<path d="M3.5 13a8.6 8.6 0 0 1 14.9-6.8L21 8m0-4v4h-4M20.5 11A8.6 8.6 0 0 1 5.6 17.8L3 16m0 4v-4h4"/><text x="12" y="14.8" text-anchor="middle" fill="currentColor" stroke="none" font-size="7" font-weight="750">18</text>',
+  'exercise:pressure':'<path d="M5.5 18V6l12.7 1.6-1.1 8.4L5.5 15m-1.7 3h5"/><text x="12.4" y="13.6" text-anchor="middle" fill="currentColor" stroke="none" font-size="6.8" font-weight="750">9</text><path d="m18.4 5.2 1.7-2m-.6 4.5 2.4-.3"/>',
+  quick:'<path d="M3.2 12h4m10 0h4M7.2 9.5l2.5 2.5-2.5 2.5m9.8-5-2.5 2.5 2.5 2.5"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>'
+};
+function practiceIcon(key){
+  if(!Object.hasOwn(practiceIconPaths,key))return '';
+  return `<span class="practice-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" focusable="false">${practiceIconPaths[key]}</svg></span>`;
+}
 function practiceCard(key,showFavourite=true){
   key=canonicalPracticeKey(key);
   const pair=combinedGames[key],extra=key.startsWith('exercise:'),d=pair??(extra?Perf.meta(key.slice(9)):dby(key));
@@ -144,7 +162,7 @@ function practiceCard(key,showFavourite=true){
   const disabled=active&&!resume&&(key.startsWith('exercise:')||pair?.first.startsWith('exercise:'));
   return `<article class="practice-row">
     <button type="button" class="practice-row-open" ${disabled?'disabled':''} onclick="openPractice(&quot;${key}&quot;)">
-      <span><strong>${esc(d.name)}</strong><small>${esc(meta)}</small></span><span class="practice-chevron" aria-hidden="true">${resume?'Resume ›':'›'}</span>
+      ${practiceIcon(key)}<span class="practice-label"><strong>${esc(d.name)}</strong><small>${esc(meta)}</small></span><span class="practice-chevron" aria-hidden="true">${resume?'Resume ›':'›'}</span>
     </button>
     ${showFavourite?`<button type="button" class="practice-star" data-favourite="${key}" aria-label="${favourite?'Remove':'Add'} ${esc(d.name)} ${favourite?'from':'to'} favourites" aria-pressed="${favourite}" onclick="toggleFavourite('${key}')">${favourite?'★':'☆'}</button>`:''}
   </article>`;

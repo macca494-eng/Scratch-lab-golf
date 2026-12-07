@@ -2,7 +2,7 @@
 
 const scope=new URL(self.registration.scope);
 const prefix='scratchlab-shell:'+scope.pathname+':';
-const cacheName=prefix+'v12-merged-putting-games';
+const cacheName=prefix+'v13-practice-game-icons';
 const home=new URL('./index.html',scope).href;
 const assets=['./index.html','./app.js','./performance.js','./style.css','./performance.css','./manifest.webmanifest','./icon.svg','./apple-touch-icon.png','./icon-192.png','./icon-512.png','./tour-putting.jpg',
     './artwork/100-ft-challenge.webp',

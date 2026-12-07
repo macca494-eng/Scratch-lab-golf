@@ -420,3 +420,24 @@ main > h1, .tour-page-title { font-size: clamp(36px, 7vw, 60px); line-height: .9
 }
 .paired-formats { margin: 8px 0 14px; }
 .paired-formats button { min-height: 44px; }
+
+/* Drill pictograms in the compact Practice catalogue. */
+.practice-row-open { justify-content: flex-start; gap: 10px; }
+.practice-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 34px;
+  flex: 0 0 38px;
+  border-radius: 8px;
+  background: #26391f;
+  color: var(--lime);
+}
+.practice-icon svg { display: block; }
+.practice-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.practice-chevron { flex-shrink: 0; }
+@media (max-width: 360px) {
+  .practice-row-open { gap: 7px; padding-inline: 7px; }
+  .practice-icon { width: 32px; height: 32px; flex-basis: 32px; }
+  .practice-icon svg { width: 22px; height: 22px; }
+}
