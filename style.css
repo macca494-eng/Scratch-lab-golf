@@ -418,3 +418,5 @@ main > h1, .tour-page-title { font-size: clamp(36px, 7vw, 60px); line-height: .9
   .legacy-simple .grid.two.section > .card { display: flex; flex-direction: column; min-height: min(490px, calc(100svh - 210px)); margin-bottom: 10px; }
   .legacy-simple .grid.two.section > .card > .tap-field,.legacy-simple .grid.two.section > .card > .record-buttons { margin-top: auto; }
 }
+.paired-formats { margin: 8px 0 14px; }
+.paired-formats button { min-height: 44px; }

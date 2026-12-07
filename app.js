@@ -61,27 +61,55 @@ function todayOverview(){
 
 let practiceMode='drills';
 const practiceGroups=[
-  ['Start line',['gate','exercise:gate']],
-  ['Short putts',['circle','break','exercise:zone']],
+  ['Start line',['start-line']],
+  ['Short putts',['scoring-zone','break']],
   ['Pace & conversion',['birdie','lag','exercise:defence']],
-  ['Pressure & games',['finish','challenge','exercise:round','exercise:footage','exercise:pressure']],
+  ['Pressure & games',['finish','100-ft','exercise:round','exercise:pressure']],
   ['Open practice',['quick']]
 ];
+const combinedGames={
+  'start-line':{name:'Start Line',meta:'20 putts · WhyGolf',first:'exercise:gate',formats:[['exercise:gate','WhyGolf'],['gate','12-putt calibration']]},
+  'scoring-zone':{name:'Scoring Zone',meta:'18 or 30 putts · 4–6 ft',first:'circle',formats:[['circle','18 putts'],['exercise:zone','30 putts']]},
+  '100-ft':{name:'100 ft Challenge',meta:'20 putts · Fixed or Random',first:'challenge',formats:[['challenge','Fixed'],['exercise:footage','Random']]}
+};
+const combinedAlias=Object.fromEntries(Object.entries(combinedGames).flatMap(([key,game])=>game.formats.map(([id])=>[id,key])));
+function canonicalPracticeKey(key){return Object.hasOwn(combinedAlias,key)?combinedAlias[key]:key}
 function validPracticeKey(key){
-  return typeof key==='string'&&practiceGroups.some(([,keys])=>keys.includes(key));
+  return typeof key==='string'&&practiceGroups.some(([,keys])=>keys.includes(canonicalPracticeKey(key)));
+}
+function pairedSetup(format){
+  const key=canonicalPracticeKey(format),pair=combinedGames[key];
+  if(!pair)return '';
+  const active=Perf.activeId();
+  return `<div class="tour-switch paired-formats" role="group" aria-label="${pair.name} format">
+    ${pair.formats.map(([id,label])=>`<button type="button" aria-pressed="${id===format}" ${id!==format&&id.startsWith('exercise:')&&active&&active!==id.slice(9)?'disabled':''} onclick="if(this.getAttribute('aria-pressed')!=='true')switchPairedFormat('${id}')">${label}</button>`).join('')}
+  </div>`;
+}
+function formatDisplayName(id){return ({circle:'Scoring Zone · 18 putts',gate:'Start Line · 12-putt calibration',challenge:'100 ft Challenge · Fixed'}[id]??dby(id).name)}
+function setupName(id){const pair=combinedGames[canonicalPracticeKey(id)];return pair?.name??dby(id).name}
+function switchPairedFormat(id){
+  if(!Object.hasOwn(combinedAlias,id))return;
+  if(id.startsWith('exercise:')&&Perf.activeId()){if(Perf.activeId()===id.slice(9))Perf.handle('resume');return;}
+  const tags=[...setupTags],draft=$('#new-tag')?.value;
+  if(id.startsWith('exercise:'))Perf.handle('open:'+id.slice(9));else prepare(id);
+  setupTags=tags;
+  const choices=$('#setup-tags');if(choices)choices.innerHTML=tagChoices();
+  if(draft&&$('#new-tag')){$('#new-tag').value=draft;const details=$('.tag-editor');if(details)details.open=true}
+  refreshTagSelection();
 }
 function cleanMobile(raw){
   if(!raw||typeof raw!=='object')return {favourites:[],recent:null,lastTags:[]};
   return {
-    favourites:Array.isArray(raw.favourites)?[...new Set(raw.favourites.filter(validPracticeKey))]:[],
-    recent:validPracticeKey(raw.recent)?raw.recent:null,
+    favourites:Array.isArray(raw.favourites)?[...new Set(raw.favourites.filter(validPracticeKey).map(canonicalPracticeKey))]:[],
+    recent:validPracticeKey(raw.recent)?canonicalPracticeKey(raw.recent):null,
     lastTags:validTags(raw.lastTags)?uniqueTags(raw.lastTags):[]
   };
 }
 function mobilePractice(){return cleanMobile(db.mobile)}
-function sessionMobile(key,tags){return {...mobilePractice(),recent:validPracticeKey(key)?key:mobilePractice().recent,lastTags:tags.length?uniqueTags(tags):mobilePractice().lastTags}}
+function sessionMobile(key,tags){return {...mobilePractice(),recent:validPracticeKey(key)?canonicalPracticeKey(key):mobilePractice().recent,lastTags:tags.length?uniqueTags(tags):mobilePractice().lastTags}}
 function toggleFavourite(key){
   if(!validPracticeKey(key))return;
+  key=canonicalPracticeKey(key);
   const mobile=mobilePractice();
   const selected=mobile.favourites.includes(key);
   const updated={...db,mobile:{...mobile,favourites:selected?mobile.favourites.filter(k=>k!==key):[...mobile.favourites,key]}};
@@ -95,22 +123,28 @@ function latestPracticeKey(){
   const candidates=(db.exercises?.history??[]).slice(0,1).map(x=>({key:'exercise:'+x.id,time:x.started??x.ended??0}));
   const last=db.sessions.at(-1);
   if(last?.plan?.length===1)candidates.push({key:last.plan[0],time:last.started??last.ended??Date.parse(last.date)});
-  return candidates.sort((a,b)=>b.time-a.time).find(x=>validPracticeKey(x.key))?.key??null;
+  return canonicalPracticeKey(candidates.sort((a,b)=>b.time-a.time).find(x=>validPracticeKey(x.key))?.key??null);
 }
 function openPractice(key){
   if(!validPracticeKey(key))return;
-  if(key.startsWith('exercise:')){Perf.handle('open:'+key.slice(9));return;}
-  prepare(key);
+  key=canonicalPracticeKey(key);
+  const pair=combinedGames[key],active=Perf.activeId();
+  if(active&&(key==='exercise:'+active||canonicalPracticeKey('exercise:'+active)===key)){Perf.handle('resume');return}
+  const format=pair?.first??key;
+  if(format.startsWith('exercise:')){Perf.handle('open:'+format.slice(9));return;}
+  prepare(format);
 }
 function practiceCard(key,showFavourite=true){
-  const extra=key.startsWith('exercise:'),d=extra?Perf.meta(key.slice(9)):dby(key);
+  key=canonicalPracticeKey(key);
+  const pair=combinedGames[key],extra=key.startsWith('exercise:'),d=pair??(extra?Perf.meta(key.slice(9)):dby(key));
   if(!d)return '';
-  const meta=extra?d.tag:key==='quick'?'Choose distance and putt count':key==='challenge'?'20 putts · Five hole locations':d.mins+' min · '+(key==='finish'?'Streak challenge':d.n+' putts');
-  const favourite=mobilePractice().favourites.includes(key);
-  const inProgress=extra&&db.exercises?.active;
+  const meta=pair?pair.meta:extra?d.tag:key==='quick'?'Choose distance and putt count':d.mins+' min · '+(key==='finish'?'Streak challenge':d.n+' putts');
+  const favourite=mobilePractice().favourites.includes(key),active=Perf.activeId();
+  const resume=active&&canonicalPracticeKey('exercise:'+active)===key;
+  const disabled=active&&!resume&&(key.startsWith('exercise:')||pair?.first.startsWith('exercise:'));
   return `<article class="practice-row">
-    <button type="button" class="practice-row-open" ${inProgress&&'exercise:'+inProgress.id!==key?'disabled':''} onclick="${inProgress?'Perf.handle(&quot;resume&quot;)':'openPractice(&quot;'+key+'&quot;)'}">
-      <span><strong>${esc(d.name)}</strong><small>${esc(meta)}</small></span><span class="practice-chevron" aria-hidden="true">${inProgress&&'exercise:'+inProgress.id===key?'Resume ›':'›'}</span>
+    <button type="button" class="practice-row-open" ${disabled?'disabled':''} onclick="openPractice(&quot;${key}&quot;)">
+      <span><strong>${esc(d.name)}</strong><small>${esc(meta)}</small></span><span class="practice-chevron" aria-hidden="true">${resume?'Resume ›':'›'}</span>
     </button>
     ${showFavourite?`<button type="button" class="practice-star" data-favourite="${key}" aria-label="${favourite?'Remove':'Add'} ${esc(d.name)} ${favourite?'from':'to'} favourites" aria-pressed="${favourite}" onclick="toggleFavourite('${key}')">${favourite?'★':'☆'}</button>`:''}
   </article>`;
@@ -157,7 +191,7 @@ const gameArtwork={
   footage:['footage-100','The marked starts are examples. Use each distance the app gives you, from 4–25 ft. Only holed putts count toward 100 ft.'],
   defence:['3-putt-defence','The picture shows a 40 ft example with a 4 ft leave target. At each start (25–60 ft), aim to leave within 10% of that distance and hole the next putt for the bonus.'],
   pressure:['pressure-9','The image shows the final 6 ft putt to win. For the other eight holes, use the distance and scenario shown in the app and putt out.'],
-  gate:['6ft-start-line','Measure 6 ft from the ball to the hole on a straight line. The two posts represent the WhyGolf gate. Choose setting 1–4 and leave the gate in place for all 30 putts. Record left, through or right.']
+  gate:['6ft-start-line','Measure 6 ft from the ball to the hole on a straight line. The two posts represent the WhyGolf gate. Choose setting 1–4 and leave the gate in place for the whole session. Record left, through or right.']
 };
 function setupArtwork(id,group=drillArtwork){
   const entry=group[id];if(!entry)return '';
@@ -165,7 +199,7 @@ function setupArtwork(id,group=drillArtwork){
   return `<figure class="setup-artwork"><img src="./artwork/${file}.webp" width="756" height="500" alt="" decoding="async"><figcaption>${caption}</figcaption></figure>`;
 }
 let pending=[];
-function prepare(id){pending=id==='full'?drills.map(d=>d.id):id==='short'?['circle','lag','birdie']:[id];setupTags=[];page='setup';detail=null;$('#app main').innerHTML=`<div class="eyebrow">Session setup</div><h1>${id==='full'?'The full putting session':id==='short'?'20-minute essentials':dby(id).name}</h1>${setupArtwork(id)}<div class="grid two"><div class="card"><h2>Practice details</h2>${setupFields(id)}</div><div class="list">${pending.map((x,i)=>{const d=dby(x);return `<div class="card drill"><div class="num">${i+1}</div><div><h3>${d.name}</h3><p class="muted">${x===quick.id?'Choose your distance and putt count':x===challenge.id?'20 putts':(id==='short'?({circle:8,lag:8,birdie:4}[x]):d.mins)+' min'} · ${d.target}</p></div></div>`}).join('')}</div></div>`;window.scrollTo(0,0);}
+function prepare(id){pending=id==='full'?drills.map(d=>d.id):id==='short'?['circle','lag','birdie']:[id];setupTags=[];page='setup';detail=null;$('#app main').innerHTML=`<div class="eyebrow">Session setup</div><h1>${id==='full'?'The full putting session':id==='short'?'20-minute essentials':setupName(id)}</h1>${pairedSetup(id)}${id==='circle'?'<p class="muted">18 putts · Six each at 4, 5 and 6 ft; vary the break.</p>':id==='gate'?'<p class="muted">12 putts · Original calibration format.</p>':id==='challenge'?'<p class="muted">Fixed · 5, 10, 15 and 20 ft at five locations.</p>':''}${setupArtwork(id)}<div class="grid two"><div class="card"><h2>Practice details</h2>${setupFields(id)}</div><div class="list">${pending.map((x,i)=>{const d=dby(x);return `<div class="card drill"><div class="num">${i+1}</div><div><h3>${d.name}</h3><p class="muted">${x===quick.id?'Choose your distance and putt count':x===challenge.id?'20 putts':(id==='short'?({circle:8,lag:8,birdie:4}[x]):d.mins)+' min'} · ${d.target}</p></div></div>`}).join('')}</div></div>`;window.scrollTo(0,0);}
 let setupTags=[];
 function validTags(tags){
   return Array.isArray(tags)&&tags.every(tag=>typeof tag==='string'&&tag.trim()===tag&&tag.length>0&&tag.length<=60);
@@ -282,7 +316,7 @@ function begin(mode){
   if(gateInput)Object.assign(settings,{device:$('#device').value,gate:$('#gateSetting').value.trim()||'Unspecified',gateDistance:Number(gateInput.value)});
   const radius=$('#radius');
   if(radius)settings.radius=Number(radius.value);
-  const active={id:uid(),date:dateInput.value,name:mode==='full'?'45-minute putting plan':mode==='short'?'20-minute essentials':dby(mode).name,
+  const active={id:uid(),date:dateInput.value,name:mode==='full'?'45-minute putting plan':mode==='short'?'20-minute essentials':formatDisplayName(mode),
     plan:[...pending],stage:0,attempts:[],completed:[],settings,started:Date.now()};
   const saved={...db,active,tags:uniqueTags([...knownTags(),...tags]),mobile:sessionMobile(mode,tags)};
   if(!save(saved))return;
@@ -306,7 +340,7 @@ function rerenderLeave(){const open=$('.leave-more')?.open;render();const d=$('.
 function bumpLeave(delta){const e=entryForCurrent();e.leave=Math.min(100,Math.max(0.5,(e.leave||0)+delta));rerenderLeave();}
 function slopeButtons(key,label){const e=entryForCurrent();return '<fieldset class="tap-field"><legend>'+label+'</legend><div class="slope-buttons">'+Array.from({length:11},(_,i)=>{const n=i/2;return '<button type="button" aria-pressed="'+(e[key]===n)+'" onclick="pickEntry(&quot;'+key+'&quot;,'+n+')">'+n.toFixed(1)+'%</button>'}).join('')+'</div></fieldset>';}
 function outcomeButtons(d){const e=entryForCurrent(),pace=['birdie','lag'].includes(d.kind),positions=attemptOutcomes;return '<fieldset class="tap-field"><legend>'+(pace?'1 · Where did it finish?':'Where did it finish?')+'</legend><div class="outcome-grid">'+positions.map(([label,arrow])=>{const action=label==='Holed'?"record('made')":pace?"pickEntry('direction','"+label+"')":"record('"+label.toLowerCase()+"')";return '<button type="button" class="'+(label==='Holed'?'hole-button':'')+'" aria-pressed="'+(e.direction===label)+'" onclick="'+action+'"><span aria-hidden="true">'+arrow+'</span>'+label+'</button>'}).join('')+'</div></fieldset>'+(pace?'<fieldset class="tap-field"><legend>2 · How far from the hole? <span class="accent">'+(e.leave===null?'Tap a distance':e.leave+' ft')+'</span></legend><div class="distance-buttons">'+[1,2,2.5,3,4,5,6].map(n=>'<button type="button" aria-pressed="'+(e.leave===n)+'" onclick="pickEntry(&quot;leave&quot;,'+n+')">'+n+' ft</button>').join('')+'</div><details class="leave-more"><summary>More distances / half feet</summary><div class="distance-buttons">'+[0.5,1.5,7,8,9,10].map(n=>'<button type="button" aria-pressed="'+(e.leave===n)+'" onclick="pickEntry(&quot;leave&quot;,'+n+')">'+n+' ft</button>').join('')+'</div><div class="row fine-adjust"><button type="button" onclick="bumpLeave(-0.5)" aria-label="Reduce leave distance by half a foot">− 0.5 ft</button><span aria-live="polite">'+(e.leave===null?'Adjust if needed':e.leave+' ft')+'</span><button type="button" onclick="bumpLeave(0.5)" aria-label="Increase leave distance by half a foot">+ 0.5 ft</button></div></details></fieldset><button type="button" class="primary full save-putt" onclick="record(&quot;miss&quot;)" '+(!e.direction||e.leave===null?'disabled':'')+'>'+(e.direction&&e.leave!==null?'Save · '+e.leave+' ft '+e.direction.toLowerCase():'Choose direction and distance')+'</button>':'');}
-function sessionView(){const s=db.active,d=current(),a=s.attempts.filter(x=>x.drill===d.id),dist=distanceFor(d,a.length),e=entryForCurrent(),end=a.length>=d.n&&d.kind!=='streak'||d.kind==='streak'&&streak(a)>=5;return '<div class="legacy-play '+(['make','streak','gate'].includes(d.kind)?'legacy-simple':'')+'"><div class="row between space"><div class="eyebrow">DRILL '+(s.stage+1)+' / '+s.plan.length+' · '+(s.settings.surface==='indoor'?'INDOOR MAT':'OUTDOOR GREEN')+'</div>'+btn('Pause & save',"nav('home')",'small ghost')+'</div><h1>'+d.name+'</h1><div class="progress"><span style="width:'+Math.min(100,100*a.length/d.n)+'%"></span></div><div class="grid two section"><div class="card hero"><div class="row between"><div><small>Next putt</small><div class="metric accent">'+dist+' ft</div></div><div><small>'+(d.kind==='streak'?'Current streak':'Attempts')+'</small><div class="metric">'+(d.kind==='streak'?streak(a):a.length)+'<small> / '+d.n+'</small></div></div></div><details class="drill-help"><summary>Drill instructions & target</summary><p>'+d.text+'</p><span class="pill">TARGET · '+d.target+'</span></details>'+(d.kind==='break'?slopeButtons('estimate','Estimated slope · feel it first')+slopeButtons('actual','Measured slope · check your level')+'<label class="check space quality-check"><input id="quality" type="checkbox" '+(e.quality?'checked':'')+' onchange="entryForCurrent().quality=this.checked">Intended start line and pace</label><p class="source muted">Choose the nearest 0.5%. These selections are rounded measurements.</p>':'')+(end?'<div class="notice space">'+(d.kind==='streak'?'Five in a row — target reached. You can continue for a longer streak or complete the drill.':(s.stage===s.plan.length-1?'Test complete. Select Complete drill to save and open your session review.':'Test complete. Check Live results, then select Complete drill to start the next drill.'))+'</div>':'')+(d.kind==='break'&&!end?breakControls(e):'')+(d.kind==='gate'?'<p class="muted">'+esc(s.settings.device)+' · '+esc(s.settings.gate)+'</p><div class="record-buttons">'+btn('Miss left',"record('left')")+btn('Pass',"record('made')",'primary')+btn('Miss right',"record('right')")+'</div>':d.kind!=='streak'&&end?'':outcomeButtons(d))+'<details class="section"><summary class="muted">Optional Blast face angle</summary><label>Face angle ° (manual)<input id="face" type="number" min="-30" max="30" step="0.1" placeholder="Leave blank if not measured"></label></details><div class="row section">'+btn('Undo last putt','undo()','small ghost')+btn(end?'Complete drill':'Finish drill early','nextDrill()','small')+btn('Finish session','finishSession()','small ghost')+'</div></div><div><section class="card legacy-live" aria-labelledby="legacy-live-title"><h3 id="legacy-live-title">Live results</h3>'+drillSummary(d,a,s)+'<div class="divider"></div><div>'+ (a.slice(-18).map((x,i)=>'<span class="result-dot">'+(a.length-Math.min(a.length,18)+i+1)+' · '+(x.made?'✓':esc(x.direction||x.result))+(x.leave!=null?' '+x.leave+' ft':'')+'</span>').join('')||'<p class="muted">Record your first putt.</p>')+'</div></section></div></div></div>';}
+function sessionView(){const s=db.active,d=current(),a=s.attempts.filter(x=>x.drill===d.id),dist=distanceFor(d,a.length),e=entryForCurrent(),end=a.length>=d.n&&d.kind!=='streak'||d.kind==='streak'&&streak(a)>=5;return '<div class="legacy-play '+(['make','streak','gate'].includes(d.kind)?'legacy-simple':'')+'"><div class="row between space"><div class="eyebrow">DRILL '+(s.stage+1)+' / '+s.plan.length+' · '+(s.settings.surface==='indoor'?'INDOOR MAT':'OUTDOOR GREEN')+'</div>'+btn('Pause & save',"nav('home')",'small ghost')+'</div><h1>'+formatDisplayName(d.id)+'</h1><div class="progress"><span style="width:'+Math.min(100,100*a.length/d.n)+'%"></span></div><div class="grid two section"><div class="card hero"><div class="row between"><div><small>Next putt</small><div class="metric accent">'+dist+' ft</div></div><div><small>'+(d.kind==='streak'?'Current streak':'Attempts')+'</small><div class="metric">'+(d.kind==='streak'?streak(a):a.length)+'<small> / '+d.n+'</small></div></div></div><details class="drill-help"><summary>Drill instructions & target</summary><p>'+d.text+'</p><span class="pill">TARGET · '+d.target+'</span></details>'+(d.kind==='break'?slopeButtons('estimate','Estimated slope · feel it first')+slopeButtons('actual','Measured slope · check your level')+'<label class="check space quality-check"><input id="quality" type="checkbox" '+(e.quality?'checked':'')+' onchange="entryForCurrent().quality=this.checked">Intended start line and pace</label><p class="source muted">Choose the nearest 0.5%. These selections are rounded measurements.</p>':'')+(end?'<div class="notice space">'+(d.kind==='streak'?'Five in a row — target reached. You can continue for a longer streak or complete the drill.':(s.stage===s.plan.length-1?'Test complete. Select Complete drill to save and open your session review.':'Test complete. Check Live results, then select Complete drill to start the next drill.'))+'</div>':'')+(d.kind==='break'&&!end?breakControls(e):'')+(d.kind==='gate'?'<p class="muted">'+esc(s.settings.device)+' · '+esc(s.settings.gate)+'</p><div class="record-buttons">'+btn('Miss left',"record('left')")+btn('Pass',"record('made')",'primary')+btn('Miss right',"record('right')")+'</div>':d.kind!=='streak'&&end?'':outcomeButtons(d))+'<details class="section"><summary class="muted">Optional Blast face angle</summary><label>Face angle ° (manual)<input id="face" type="number" min="-30" max="30" step="0.1" placeholder="Leave blank if not measured"></label></details><div class="row section">'+btn('Undo last putt','undo()','small ghost')+btn(end?'Complete drill':'Finish drill early','nextDrill()','small')+btn('Finish session','finishSession()','small ghost')+'</div></div><div><section class="card legacy-live" aria-labelledby="legacy-live-title"><h3 id="legacy-live-title">Live results</h3>'+drillSummary(d,a,s)+'<div class="divider"></div><div>'+ (a.slice(-18).map((x,i)=>'<span class="result-dot">'+(a.length-Math.min(a.length,18)+i+1)+' · '+(x.made?'✓':esc(x.direction||x.result))+(x.leave!=null?' '+x.leave+' ft':'')+'</span>').join('')||'<p class="muted">Record your first putt.</p>')+'</div></section></div></div></div>';}
 
 function record(result){const s=db.active,d=current(),a=s.attempts.filter(x=>x.drill===d.id),e=entryForCurrent();if(d.kind!=='streak'&&a.length>=d.n)return toast('Drill complete — continue to the next drill.');let leave=null;if(['birdie','lag'].includes(d.kind)&&result!=='made'){if(!e.direction||e.leave===null)return alert('Tap a direction and a leave distance.');leave=e.leave;if(!Number.isFinite(leave)||leave<=0||leave>100)return alert('Choose a leave distance between 0.5 and 100 ft.');}let estimate=null,actual=null;if(d.kind==='break'){estimate=e.estimate;actual=e.actual;if([estimate,actual].some(x=>x===null||!Number.isFinite(x)||x<0||x>5||x*2!==Math.round(x*2)))return alert('Select both slope estimates using the percentage buttons.');}const face=$('#face')?.value;if(face!==''&&face!=null&&(!Number.isFinite(Number(face))||Math.abs(Number(face))>30))return alert('Check the face angle.');s.attempts.push({drill:d.id,distance:distanceFor(d,a.length),result,made:result==='made',leave:result==='made'?0:leave,direction:result==='made'?'Holed':e.direction||result,estimate,actual,slopePrecision:d.kind==='break'?0.5:null,quality:d.kind==='break'?e.quality:null,breakDirection:d.kind==='break'?e.breakDirection??null:null,missReason:d.kind==='break'&&result!=='made'?e.missReason??null:null,face:face!==''&&face!=null?Number(face):null,time:Date.now()});const keepSlope=d.kind==='break'&&(a.length+1)%4!==0;puttEntry={key:e.key,direction:null,leave:null,estimate:keepSlope?estimate:null,actual:keepSlope?actual:null,breakDirection:keepSlope?e.breakDirection:null,missReason:null,quality:false};save();render();}
 
@@ -720,7 +754,7 @@ function statsRecent(sessions,choice){
   const label=(s,a)=>choice===challenge.id?challengeScore(a)+' ft holed':choice==='finish'?bestStreak(a)+' in a row':choice==='lag'?pct(a.filter(x=>x.made||(Number.isFinite(x.leave)&&x.leave<=(s.settings.radius||3))).length,a.length)+' within target':metricText(a,choice);
   const safeId=id=>esc(JSON.stringify(id));
   return `<section class="card section stats-recent">
-    <h2>${d?'Recent results · '+d.name:'Practice history'}</h2>
+    <h2>${d?'Recent results · '+formatDisplayName(choice):'Practice history'}</h2>
     ${recent.length?`<p class="muted">Latest comparable sessions · ${esc(latest.settings.surface)}${choice==='gate'?' · '+esc(latest.settings.device)+' · '+esc(latest.settings.gate):''}</p>
       <ol class="recent-results">${recent.map(s=>{const a=aggregate([s],choice);return `<li><span>${date(s.date)} · ${a.length} putts</span><strong>${label(s,a)}</strong></li>`}).join('')}</ol>`:''}
     <details><summary>Review saved practice</summary><ul class="recent-results">${matches.map(s=>`<li><span>${esc(s.name)} · ${date(s.date)}</span><button type="button" class="small ghost" onclick="showSummary(${safeId(s.id)})">Review</button></li>`).join('')}</ul></details>
@@ -750,7 +784,7 @@ function stats(){
         <option value="">Any other tag</option>${statTagOptions(statsFilter.tagAlso,statsFilter.tag)}
       </select></label>`:''}
       <label>Drill or game<select onchange="statsFilter.drill=this.value;statsFilter.distance='all';render()"><option value="all">All exercises</option>
-        ${[...drills,challenge,quick].map(drill=>`<option value="${drill.id}" ${drill.id===choice?'selected':''}>${drill.name}</option>`).join('')}
+        ${[...drills,challenge,quick].map(drill=>`<option value="${drill.id}" ${drill.id===choice?'selected':''}>${drill.id==='circle'?'Scoring Zone · 18 putts':drill.id==='challenge'?'100 ft Challenge · Fixed':drill.id==='gate'?'Start Line · 12-putt calibration':drill.name}</option>`).join('')}
         ${Perf.statsOptions(choice)}
       </select></label>
     </div>

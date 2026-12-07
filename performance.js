@@ -3,10 +3,10 @@ const Perf=(()=>{
  const modes={
  round:{name:'Round 18',tag:'18 holes · 3–60 ft',description:'One ball, a full routine and a different line each hole. Putt out every time.',puttout:true},
  zone:{name:'Scoring Zone',tag:'30 putts · 4–6 ft',description:'Ten putts per distance. Vary the line and take one attempt at each.'},
- footage:{name:'Footage 100',tag:'20 putts · 4–25 ft',description:'Only holed putts count. Aim for 100 ft. This is the randomised Footage 100 format.'},
+ footage:{name:'100 ft Challenge',tag:'Random · 20 putts · 4–25 ft',description:'Only holed putts count. Aim for 100 ft. This is the randomised Footage 100 format.'},
  defence:{name:'3-Putt Defence',tag:'12 holes · 25–60 ft',description:'Control the first leave. Within 10% of your starting distance earns a bonus when you two-putt.',puttout:true},
  pressure:{name:'Pressure 9',tag:'9 holes · 4–50 ft',description:'Play nine scoring scenarios. Putt out each hole, then face a final putt to win.',puttout:true},
- gate:{name:'6ft Start Line',tag:'30 putts · WhyGolf',description:'Use one straight 6 ft line and keep the gate fixed. Record where each ball crosses the gate, not whether it holes.'}
+ gate:{name:'Start Line',tag:'6 ft · WhyGolf',description:'Use one straight 6 ft line and keep the gate fixed. Record where each ball crosses the gate, not whether it holes.'}
  };
  const outcomes=[['long-left','Long left'],['long','Long'],['long-right','Long right'],
   ['left','Left'],['holed','Holed'],['right','Right'],['short-left','Short left'],['short','Short'],['short-right','Short right']];
@@ -17,10 +17,10 @@ const Perf=(()=>{
  const levels={zone:[[18,'Bronze'],[21,'Silver'],[24,'Gold'],[27,'Elite'],[30,'Perfect']],footage:[[50,'Bronze'],[70,'Silver'],[85,'Gold'],[100,'Elite'],[125,'Exceptional']]};
  const unit=n=>Number(n.toFixed(1)), sum=a=>a.reduce((x,y)=>x+y,0), rate=(a,n)=>n?Math.round(100*a/n)+'%':'—';
  const shuffle=(a,rand)=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
- const targets=(id,rand=Math.random)=>{
+ const targets=(id,rand=Math.random,gateCount=30)=>{
   const draw=(r)=>shuffle(r.flatMap(([a,b,n])=>Array.from({length:n},()=>a+Math.floor(rand()*(b-a+1)))),rand);
   const band={round:[[3,3,2],[4,6,4],[7,9,1],[10,15,4],[16,24,3],[25,40,2],[41,60,2]],zone:[[4,4,10],[5,5,10],[6,6,10]],footage:[[4,4,3],[5,5,3],[6,6,3],[8,8,2],[10,10,2],[12,12,2],[15,15,2],[20,20,2],[25,25,1]],defence:[[25,30,3],[31,40,3],[41,50,3],[51,60,3]]};
-  if(id==='gate')return Array.from({length:30},()=>({d:6,line:'Straight'}));
+  if(id==='gate')return Array.from({length:gateCount},()=>({d:6,line:'Straight'}));
   const lines=['Left to right','Right to left','Straight / uphill','Straight / downhill'];
   const sc=[['Save par',4,1],['Make birdie',12,2],['Avoid bogey',6,1],['Two-putt for par',40,2],['Make birdie',8,2],['Save par',5,1],['Make birdie',18,2],['Two-putt for par',50,2]];
   const x=id==='pressure'?[...shuffle(sc,rand),['Putt to win',6,1]].map(([scenario,d,par])=>({scenario,d,par})):draw(band[id]).map(d=>({d}));
@@ -44,7 +44,7 @@ const Perf=(()=>{
   const shorts=groups.map(g=>g[0]).filter(x=>x&&x.d>=4&&x.d<=6);
   return {left,through,right,blocks,foot,three,one,two,holes:holes.length,putts:a.length,makes:holed.length,points,win,scenarios,short:rate(shorts.filter(x=>x.result==='holed').length,shorts.length),avgLeave:leaves.length?unit(sum(leaves.map(x=>x.leave))/leaves.length):null,within:rate(within,leaves.length),inside3:rate(leaves.filter(x=>x.leave<=3).length,leaves.length),shortLeave:leaves.filter(x=>x.direction?.startsWith('short')).length,longLeave:leaves.filter(x=>x.direction?.startsWith('long')).length};
  }
- let data={active:null,history:[]},sel=null,show=null,error='',lock=0,storageOk=true,returnTab='practice',gateChoice=null;
+ let data={active:null,history:[]},sel=null,show=null,error='',lock=0,storageOk=true,returnTab='practice',gateChoice=null,gateCount=20,gateSurface=null;
  function readData(raw){
   const bad=()=>{throw Error('Invalid putting exercise data.')};
   if(!raw||!Array.isArray(raw.history)||raw.history.length>10000)bad();
@@ -52,7 +52,8 @@ const Perf=(()=>{
    if(!s||!Object.hasOwn(modes,s.id)||s.version!==1||!Number.isFinite(s.started)||!Number.isFinite(new Date(s.started).getTime())||
       typeof s.sessionId!=='string'||s.sessionId.length>100||
       (s.id==='gate'?![1,2,3,4].includes(s.setting):s.setting!==null)||
-      !Array.isArray(s.targets)||s.targets.length!==({round:18,zone:30,footage:20,defence:12,pressure:9,gate:30})[s.id]||
+      !Array.isArray(s.targets)||(s.id==='gate'?![20,30].includes(s.targets.length):s.targets.length!==({round:18,zone:30,footage:20,defence:12,pressure:9})[s.id])||
+      (s.surface!=null&&(s.id!=='gate'||!['indoor','outdoor'].includes(s.surface)))||
       !Array.isArray(s.attempts)||s.attempts.length>2000)bad();
    const fixed=['Straight','Left to right','Right to left','Straight / uphill','Straight / downhill'];
    const scenarios=['Save par','Make birdie','Avoid bogey','Two-putt for par','Putt to win'];
@@ -62,6 +63,7 @@ const Perf=(()=>{
     return {d:t.d,line:t.line,...(s.id==='pressure'?{scenario:t.scenario,par:t.par}:{})}
    }),attempts:[]};
    if(s.tags!=null){if(!validTags(s.tags))bad();clean.tags=uniqueTags(s.tags)}
+   if(s.surface!=null)clean.surface=s.surface;
    for(const x of s.attempts){
     if(!x||current(clean).i!==x.i||!Number.isFinite(x.d)||!record(clean,x.result,{d:x.d,leave:x.leave,direction:x.direction})||clean.attempts.at(-1).d!==x.d)bad()
    }
@@ -123,35 +125,35 @@ const Perf=(()=>{
  }
  function metric(s){const v=stats(s);return s.id==='gate'?v.through:s.id==='round'?v.putts:s.id==='zone'?v.makes:s.id==='footage'?v.foot:v.points}
  function resultLabel(s,v){
-  if(s.id==='gate')return v.through+' / 30 through ('+rate(v.through,v.putts)+') · '+v.left+' left · '+v.right+' right';
+  if(s.id==='gate')return v.through+' / '+s.targets.length+' through ('+rate(v.through,v.putts)+') · '+v.left+' left · '+v.right+' right';
   if(s.id==='round')return v.putts+' putts · '+v.foot+' ft holed · '+v.three+' three-plus';
   if(s.id==='zone')return v.makes+' / '+v.putts+' holed ('+rate(v.makes,v.putts)+')';
   if(s.id==='footage')return v.foot+' ft holed · '+v.makes+' / '+v.putts+' made';
   if(s.id==='defence')return v.points+' points · '+v.within+' within pace target on misses';
   return fmt(v.points)+' relative to par · '+v.scenarios+' / 9 goals met';
  }
- function formatScore(id,n){
-  if(id==='gate')return n+' / 30 through';
+ function formatScore(id,n,gateLength){
+  if(id==='gate')return n+' / '+gateLength+' through';
   if(id==='round')return n+' putts';
   if(id==='zone')return n+' / 30 holed';
   if(id==='footage')return n+' ft holed';
   return id==='defence'?n+' points':fmt(n)+' relative to par';
  }
- function statsOptions(selected){return Object.entries(modes).map(([id,m])=>'<option value="exercise:'+id+'" '+(selected==='exercise:'+id?'selected':'')+'>'+m.name+'</option>').join('')}
+ function statsOptions(selected){return Object.entries(modes).map(([id,m])=>'<option value="exercise:'+id+'" '+(selected==='exercise:'+id?'selected':'')+'>'+m.name+({gate:' · WhyGolf',zone:' · 30 putts',footage:' · Random'}[id]??'')+'</option>').join('')}
  function statsPanel(tags=[],exercise=null){
-  const groups=Object.keys(modes).flatMap(id=>(id==='gate'?[1,2,3,4]:[null]).map(setting=>({id,setting})));
+  const groups=Object.keys(modes).flatMap(id=>id==='gate'?[1,2,3,4].flatMap(setting=>[20,30].flatMap(length=>[null,'indoor','outdoor'].map(surface=>({id,setting,length,surface})))):[{id,setting:null}]);
   const saved=data.history.map((s,i)=>({s,i})).filter(({s})=>(!exercise||s.id===exercise)&&matchesTags(s.tags??[],tags)).map(item=>({...item,v:stats(item.s)}));
   function row({s,i,v}){
    return '<li><span>'+date(s.ended)+' · '+resultLabel(s,v)+(s.tags?.length?' · '+s.tags.map(esc).join(', '):'')+'</span> '+action('Review','stats-history:'+i,'small ghost')+'</li>';
   }
   return '<section id="pc" class="section" aria-labelledby="pc-stats-title"><h2 id="pc-stats-title">Additional exercise stats</h2>'+
-   '<p class="muted">Completed results only. Uses the same tag filters above. Gate settings are compared separately.</p>'+
-   (!saved.length?'<p class="card empty">'+(data.history.length?'No saved exercises match these filters.':'Save an exercise result to see it here.')+'</p>':'<div class="tour-library pc-stats-grid">'+groups.map(({id,setting})=>{
-    const h=saved.filter(({s})=>s.id===id&&s.setting===setting);if(!h.length)return '';
+   '<p class="muted">Completed results only. Uses the same tag filters above. WhyGolf results are compared only within the same setting, putt count and recorded surface.</p>'+
+   (!saved.length?'<p class="card empty">'+(data.history.length?'No saved exercises match these filters.':'Save an exercise result to see it here.')+'</p>':'<div class="tour-library pc-stats-grid">'+groups.map(({id,setting,length,surface})=>{
+    const h=saved.filter(({s})=>s.id===id&&s.setting===setting&&(id!=='gate'||s.targets.length===length&&(s.surface??null)===surface));if(!h.length)return '';
     const scores=h.map(({s})=>metric(s)),low=['round','pressure'].includes(id),last=scores.slice(0,5);
-    return '<article class="card pc-stat" data-exercise="'+id+'"'+(setting?' data-setting="'+setting+'"':'')+'><h3>'+modes[id].name+(setting?' · Setting '+setting:'')+'</h3>'+
-     '<p><strong>Latest:</strong> '+resultLabel(h[0].s,h[0].v)+'</p><p class="muted">'+h.length+' saved · Best '+formatScore(id,low?Math.min(...scores):Math.max(...scores))+
-     ' · Last '+last.length+' avg '+formatScore(id,unit(sum(last)/last.length))+'</p>'+
+    return '<article class="card pc-stat" data-exercise="'+id+'"'+(setting?' data-setting="'+setting+'"':'')+'><h3>'+modes[id].name+(setting?' · Setting '+setting+' · '+length+' putts · '+(surface??'Surface not recorded'):({zone:' · 30 putts',footage:' · Random'}[id]??''))+'</h3>'+
+     '<p><strong>Latest:</strong> '+resultLabel(h[0].s,h[0].v)+'</p><p class="muted">'+h.length+' saved · Best '+formatScore(id,low?Math.min(...scores):Math.max(...scores),length)+
+     ' · Last '+last.length+' avg '+formatScore(id,unit(sum(last)/last.length),length)+'</p>'+
      '<details><summary>Saved results</summary><ol class="pc-stats-history">'+h.map(row).join('')+'</ol></details></article>';
    }).join('')+'</div>')+'</section>';
  }
@@ -173,8 +175,8 @@ const Perf=(()=>{
  function view(){
   const head='<div class="eyebrow">Practice · putting exercise</div>'+(storageOk?'':'<p role="alert">Couldn’t save to browser storage. Keep this page open and try again.</p>');
   if(show!==null){let s=data.history[show];if(!s){show=null;return view()}
-   const comparable=data.history.filter(h=>h.id===s.id&&h.setting===s.setting&&(returnTab!=='stats'||matchesTags(h.tags??[],activeStatTags()))),high=!['round','pressure'].includes(s.id),scores=comparable.map(metric);
-   return head+'<h1>'+modes[s.id].name+'</h1><p class="muted">Saved '+date(s.ended)+(s.setting?' · Gate setting '+s.setting:'')+'</p>'+(s.tags?.length?'<p class="muted">Tags: '+s.tags.map(esc).join(', ')+'</p>':'')+summary(s)+'<p class="muted">Personal best: '+(high?Math.max(...scores):Math.min(...scores))+' · Last '+Math.min(5,scores.length)+' average: '+unit(sum(scores.slice(0,5))/Math.min(5,scores.length))+(s.id==='gate'?' gate passes / 30':'')+'</p>'+action('Back to '+(returnTab==='stats'?'Stats':returnTab==='home'?'Today':'Practice'),'back','primary');
+   const comparable=data.history.filter(h=>h.id===s.id&&h.setting===s.setting&&(s.id!=='gate'||h.targets.length===s.targets.length&&(h.surface??null)===(s.surface??null))&&(returnTab!=='stats'||matchesTags(h.tags??[],activeStatTags()))),high=!['round','pressure'].includes(s.id),scores=comparable.map(metric);
+   return head+'<h1>'+modes[s.id].name+'</h1><p class="muted">Saved '+date(s.ended)+(s.setting?' · Gate setting '+s.setting:'')+'</p>'+(s.tags?.length?'<p class="muted">Tags: '+s.tags.map(esc).join(', ')+'</p>':'')+summary(s)+'<p class="muted">Personal best: '+(high?Math.max(...scores):Math.min(...scores))+' · Last '+Math.min(5,scores.length)+' average: '+unit(sum(scores.slice(0,5))/Math.min(5,scores.length))+(s.id==='gate'?' gate passes / '+s.targets.length:'')+'</p>'+action('Back to '+(returnTab==='stats'?'Stats':returnTab==='home'?'Today':'Practice'),'back','primary');
   }
   if(data.active&&!sel){const s=data.active,c=current(s),t=s.targets[c.i],m=modes[s.id];
    if(!t)return head+'<h1>'+m.name+'</h1><p>Test complete. Save the result to compare it with future sessions.</p>'+summary(s)+action('Save result','save','primary')+' '+action('Undo last putt','undo','ghost')+' '+action('Pause','pause','ghost');
@@ -191,15 +193,17 @@ const Perf=(()=>{
       '<div class="pc-actions">'+action('Missed, direction unknown','miss','ghost small')+'</div>':
     '<h3>'+stage+'</h3><div class="pc-actions pc-quick">'+action('Holed','holed','primary')+action('Missed','miss')+'</div>'+
       '<details class="pc-direction-detail"><summary>Log a miss direction</summary><div class="pc-tap-grid">'+directions.map(id=>action(labelFor(id),'miss:'+id)).join('')+'</div></details>';
-   return '<div class="pc-play-screen">'+head+'<div class="pc-play-head"><h1>'+m.name+'</h1><p class="muted">'+(m.puttout?'Hole ':'Putt ')+progress+' of '+s.targets.length+(gate?' · Block '+Math.ceil(progress/10)+' of 3 · Gate setting '+s.setting:'')+'</p>'+an+'</div>'+
+   return '<div class="pc-play-screen">'+head+'<div class="pc-play-head"><h1>'+m.name+'</h1><p class="muted">'+(m.puttout?'Hole ':'Putt ')+progress+' of '+s.targets.length+(gate?' · Block '+Math.ceil(progress/10)+' of '+Math.ceil(s.targets.length/10)+' · Gate setting '+s.setting:'')+'</p>'+an+'</div>'+
    '<section class="pc-live" aria-labelledby="pc-live-title"><h2 id="pc-live-title">Live results</h2>'+summary(s,true)+'</section>'+
    '<div class="card pc-play pc-thumb-controls">'+chooser+'<p id="pc-error" role="alert">'+error+'</p>'+
    '<div class="pc-actions pc-play-utilities">'+action('Undo last putt','undo','ghost')+' '+action('Pause','pause','ghost')+'</div></div></div>';
   }
 
-  if(sel&&modes[sel]){let m=modes[sel];return head+'<h1>'+m.name+'</h1><p class="muted">'+m.tag+'</p>'+setupArtwork(sel,gameArtwork)+'<p>'+m.description+'</p>'+
-   (sel==='gate'?'<h3 id="pc-gate-settings">WhyGolf gate setting</h3><div class="pc-gate-settings" role="group" aria-labelledby="pc-gate-settings">'+
-    [1,2,3,4].map(n=>action(n,'setting:'+n,gateChoice===n?'primary':'',' aria-pressed="'+(gateChoice===n)+'"')).join('')+'</div>':'')+
+  if(sel&&modes[sel]){let m=modes[sel];return head+'<h1>'+m.name+'</h1>'+pairedSetup('exercise:'+sel)+'<p class="muted">'+m.tag+'</p>'+setupArtwork(sel,gameArtwork)+'<p>'+m.description+'</p>'+
+   (sel==='gate'?'<div class="tour-switch paired-formats" role="group" aria-label="Putt count">'+[20,30].map(n=>action(n+' putts','count:'+n,gateCount===n?'primary':'',' aria-pressed="'+(gateCount===n)+'"')).join('')+'</div>'+
+    '<h3 id="pc-gate-settings">WhyGolf gate setting</h3><div class="pc-gate-settings" role="group" aria-labelledby="pc-gate-settings">'+
+    [1,2,3,4].map(n=>action(n,'setting:'+n,gateChoice===n?'primary':'',' aria-pressed="'+(gateChoice===n)+'"')).join('')+'</div>'+
+    '<div class="tour-switch paired-formats" role="group" aria-label="Practice surface">'+[['indoor','Indoor / mat'],['outdoor','Outdoor green']].map(([id,label])=>action(label,'surface:'+id,gateSurface===id?'primary':'',' aria-pressed="'+(gateSurface===id)+'"')).join('')+'</div>':'')+
 
    tagSetupFields()+'<div class="setup-launch pc-setup-launch"><p id="pc-error" role="alert">'+error+'</p>'+action('Back','back','ghost')+action('Start test','start','primary')+'</div>';
   }
@@ -208,13 +212,19 @@ const Perf=(()=>{
  function fail(msg){error=msg;const node=document.querySelector('#pc-error');if(node)node.textContent=msg}
  function handle(k){
   error=''; const s=data.active;
-  if(k.startsWith('open:')&&!s){sel=k.slice(5);show=null;gateChoice=null;setupTags=[];returnTab='practice';page='performance'}
+  if(k.startsWith('open:')&&!s){sel=k.slice(5);show=null;gateChoice=null;gateCount=20;gateSurface=null;setupTags=[];returnTab='practice';page='performance'}
   else if(k.startsWith('history:')||k.startsWith('stats-history:')){show=Number(k.split(':')[1]);returnTab=k.startsWith('stats-')?'stats':'practice';page='performance'}
   else if(k==='back'){sel=null;show=null;page=returnTab}
-  else if(k.startsWith('setting:')&&sel==='gate'&&!s){const n=Number(k.slice(8)),draft=$('#new-tag')?.value;if([1,2,3,4].includes(n))gateChoice=n;render();if(draft&&$('#new-tag'))$('#new-tag').value=draft;return}
+  else if(/^(setting|count|surface):/.test(k)&&sel==='gate'&&!s){
+   const [control,value]=k.split(':'),n=Number(value),draft=$('#new-tag')?.value,expanded=$('.tag-editor')?.open;
+   if(control==='setting'&&[1,2,3,4].includes(n))gateChoice=n;
+   if(control==='count'&&[20,30].includes(n))gateCount=n;
+   if(control==='surface'&&['indoor','outdoor'].includes(value))gateSurface=gateSurface===value?null:value;
+   render();if(draft&&$('#new-tag'))$('#new-tag').value=draft;if(expanded&&$('.tag-editor'))$('.tag-editor').open=true;return;
+  }
   else if(k==='start'&&modes[sel]&&!s){const setting=sel==='gate'?gateChoice:null;if(sel==='gate'&&![1,2,3,4].includes(setting)){document.querySelector('#pc-gate-settings')?.scrollIntoView?.({block:'center'});return fail('Choose a gate setting first.');}
    if(!addSetupTag())return;
-   const active={id:sel,version:1,setting,mode:'standard',tags:[...setupTags],sessionId:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),started:Date.now(),targets:targets(sel),attempts:[]};
+   const active={id:sel,version:1,setting,mode:'standard',tags:[...setupTags],sessionId:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),started:Date.now(),targets:targets(sel,Math.random,gateCount),attempts:[],...(sel==='gate'&&gateSurface?{surface:gateSurface}:{})};
    if(!commit({...data,active},sessionMobile('exercise:'+sel,setupTags)))return;sel=null}
   else if(k==='pause'&&s){sel=null;page=returnTab;storeExercise()}
   else if(k==='resume'&&s){returnTab=page==='home'?'home':'practice';sel=null;show=null;page='performance'}
@@ -252,7 +262,7 @@ const Perf=(()=>{
   render();
   if(k==='save'||k==='start'||k==='back'||k.includes('history:')||k.startsWith('open:')||k==='resume'||k.startsWith('leave:')||k==='tap-in')window.scrollTo(0,0);
  }
- return {meta:id=>modes[id],catalogue,view,handle,stats,targets,record,current,attach,readData,statsPanel,statsOptions,unfinished,navTab:()=>returnTab==='stats'?'stats':'practice'};
+ return {meta:id=>modes[id],activeId:()=>data.active?.id??null,catalogue,view,handle,stats,targets,record,current,attach,readData,statsPanel,statsOptions,unfinished,navTab:()=>returnTab==='stats'?'stats':'practice'};
 })();
 function performance(){return '<section id="pc">'+Perf.view()+'</section>'}
 function performanceExercises(){return '<section id="pc" aria-label="Additional putting exercises">'+Perf.catalogue()+'</section>'}
